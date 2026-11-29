@@ -59,11 +59,6 @@ its volume keys keep working. `--takeover` is available for the older
 
 ## Installation
 
-### Arch Linux (AUR)
-
-`v4w4l` and `v4w4l-git` PKGBUILDs are ready in [`packaging/aur/`](packaging/aur/);
-they are not published to the AUR yet.
-
 ### From source
 
 Dependencies (Arch names): `cmake ninja gcc pkgconf qt6-base fftw libsndfile nlohmann-json pipewire`.

@@ -62,11 +62,6 @@
 
 ## 安装
 
-### Arch Linux（AUR）
-
-`v4w4l` 与 `v4w4l-git` 两个 PKGBUILD 已放在 [`packaging/aur/`](packaging/aur/)，
-目前尚未提交到 AUR。
-
 ### 从源码构建
 
 依赖（Arch 包名）：`cmake ninja gcc pkgconf qt6-base fftw libsndfile nlohmann-json pipewire`。
