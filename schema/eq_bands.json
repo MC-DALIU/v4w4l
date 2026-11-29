@@ -1,0 +1,14 @@
+{
+  "format": "v4w-eq-bands",
+  "source": "V4W 1.0.5.4 Equalizer dialog labels (2026-11-15 screenshot)",
+  "band_count": 18,
+  "raw_unit": "linear gain; 1.0 = 0 dB",
+  "display_range_db": [-120, 13],
+  "frequencies_hz": [65, 93, 131, 185, 262, 370, 523, 740, 1000, 1500, 2100, 3000, 4200, 6000, 8400, 11800, 16700, 20000],
+  "filter_type": "unknown (peaking biquad suspected; Q to be measured)",
+  "notes": [
+    "Labels are the 18 values shown under the sliders.",
+    "Raw values are linear gains: 1.0 is 0 dB, 0.0 mutes the band.",
+    "Existing presets use values like 3.88 / 5.0, i.e. >0 dB linear gain."
+  ]
+}

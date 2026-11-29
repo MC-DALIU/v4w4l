@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "daemon/ControlPolicy.h"
+#include <cstdio>
+#include <limits>
+using v4w::control::Json;
+int main() {
+    int failures = 0;
+    auto check = [&](bool ok, const char *name) {
+        std::printf("%s: %s\n", name, ok ? "PASS" : "FAIL");
+        if (!ok) ++failures;
+    };
+    auto accepts = [](const Json &j, bool document = false) {
+        try {
+            if (document) v4w::control::validate_document(j);
+            else v4w::control::validate_patch(j);
+            return true;
+        } catch (...) { return false; }
+    };
+    check(accepts({{"pre", 0.5}, {"comp_makeup", 12.0}, {"conv_gain", 0.25}, {"request_id", "abc"}}), "valid incremental patch");
+    check(!accepts({{"pre", 0.5}, {"pan", "bad"}}), "mixed valid and invalid patch rejected before apply");
+    check(!accepts({{"pan", 2}}), "pan bounded");
+    check(!accepts({{"bass_mode", 0.5}}), "enum must be integer");
+    check(!accepts({{"anti_clip", 1}}), "boolean must be boolean");
+    check(!accepts({{"pre", std::numeric_limits<double>::infinity()}}), "nonfinite rejected");
+    check(!accepts({{"unknown", 5}}), "unknown set rejected");
+    check(!accepts({{"eq_gains", Json::array({1.0})}}), "partial set EQ rejected");
+    Json large_gains = Json::array();
+    for (int i = 0; i < 18; ++i) large_gains.push_back(i == 8 ? 100.0 : 1.0);
+    check(accepts({{"eq_gains", large_gains}}), "finite raw EQ above effective clamp retained");
+    large_gains[8] = -1.0;
+    check(!accepts({{"eq_gains", large_gains}}), "negative raw EQ rejected");
+    large_gains[8] = std::numeric_limits<double>::max();
+    check(!accepts({{"eq_gains", large_gains}}), "raw EQ float overflow rejected");
+    check(accepts({{"version", 1}, {"eq_gains", Json::array({1.0})}, {"quantum", 128}}, true), "v1 prefix array and quantum preserved");
+    Json old = {{"quantum", 128}, {"pre", 0.5}, {"conv_gain", 0.25}, {"ir_path", "/tmp/local.wav"}};
+    const Json out = v4w::control::effects_document(old);
+    check(out.at("version") == 2 && out.at("scope") == "effects" && !out.contains("quantum") && out.at("conv_gain") == 0.25, "effects document excludes global quantum");
+    check(accepts(out, true), "effects document accepted");
+    auto invalid = out; invalid["quantum"] = 256;
+    check(!accepts(invalid, true), "v2 effects quantum rejected");
+    check(accepts({{"output_safety_enabled", false}}, false), "safety switch accepted");
+    check(accepts({{"preset_label", "example preset"}}, false), "display label accepted");
+    check(!accepts({{"preset_label", 5}}, false), "display label must be a string");
+    check(!accepts({{"preset_label", std::string(300, 'x')}}, false), "display label bounded");
+    { Json withLabel = out; withLabel["preset_label"] = "x"; check(!accepts(withLabel, true), "effects preset may not carry a display label"); }
+    check(!accepts({{"output_safety_enabled", 0}}, false), "safety switch must be boolean");
+    check(accepts({{"output_ceiling_db", -3.0}}, false), "safety ceiling set accepted in range");
+    check(!accepts({{"output_ceiling_db", 1.0}}, false), "safety ceiling above 0 rejected");
+    check(!accepts({{"output_ceiling_db", -20.0}}, false), "safety ceiling below -12 rejected");
+    {
+        Json withCeiling = out; withCeiling["output_ceiling_db"] = -2.0;
+        check(!accepts(withCeiling, true), "effects preset may not change the safety ceiling");
+    }
+    check(!accepts({{"format", "v4w4l-eq-preset"}, {"version", 1}}, true), "EQ-only file rejected by global loader");
+    check(!accepts({{"format", "v4w4l-preset"}, {"version", 99}}, true), "future version rejected");
+    check(!accepts({{"format", "v4w4l-preset"}, {"version", 2}}, true), "v2 requires effects scope");
+    return failures ? 1 : 0;
+}

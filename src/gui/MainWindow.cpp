@@ -1,0 +1,411 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "MainWindow.h"
+#include "EqEditor.h"
+#include "AdaptiveCards.h"
+#include "ParameterControl.h"
+#include "NavigationDelegate.h"
+#include "StereoMeter.h"
+#include <QApplication>
+#include <QEvent>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QJsonArray>
+#include <QLabel>
+#include <QLineEdit>
+#include <QRegularExpression>
+#include <QSettings>
+#include <QListWidget>
+#include <QPainter>
+#include <QPen>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QProgressBar>
+#include <QScrollArea>
+#include <QScreen>
+#include <QSignalBlocker>
+#include <QStackedWidget>
+#include <QStandardPaths>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include <cmath>
+namespace {
+// The navigation list draws its own slim rounded outline so the sidebar always
+// has a defined edge. Breeze would otherwise drop the thin border as soon as
+// the list takes focus and draw only an accent ring.
+class NavigationList final : public QListWidget {
+public:
+    using QListWidget::QListWidget;
+protected:
+    void paintEvent(QPaintEvent *event) override {
+        QListWidget::paintEvent(event);
+        QPainter painter(viewport());
+        painter.setRenderHint(QPainter::Antialiasing,true);
+        const bool focused=hasFocus();
+        QPen pen(palette().color(focused?QPalette::Highlight:QPalette::Mid));
+        pen.setWidthF(focused?1.6:1.0);
+        painter.setPen(pen);
+        painter.setBrush(Qt::NoBrush);
+        const qreal inset=focused?1.5:1.0;
+        painter.drawRoundedRect(QRectF(viewport()->rect()).adjusted(inset,inset,-inset,-inset),4.0,4.0);
+    }
+};
+}  // namespace
+namespace v4w::gui {
+MainWindow::MainWindow(bool connectDaemon,QWidget *parent):QMainWindow(parent),client_(this) {
+    setWindowTitle("V4W4L · 音频控制台");
+    setMinimumSize(900,600);
+    QSize initialSize(1100,760);
+    if (const auto *screen = QGuiApplication::primaryScreen()) {
+        const QSize available = screen->availableGeometry().size() - QSize(24,64);
+        initialSize = initialSize.boundedTo(available).expandedTo(minimumSize());
+    }
+    resize(initialSize);
+    auto *central=new QWidget; auto *root=new QVBoxLayout(central); root->setContentsMargins(16,12,16,10);root->setSpacing(12);
+    auto *top=new QHBoxLayout; auto *brand=new QLabel("<b>V4W4L</b>");auto f=brand->font();f.setPointSize(f.pointSize()+5);brand->setFont(f);
+    presetName_=new QLabel("当前音效 · 未命名");presetName_->setObjectName("presetName");modifiedLabel_=new QLabel;
+    save_=new QPushButton("保存");save_->setObjectName("saveGlobal");save_->setToolTip("覆盖当前预设文件；没有来源文件时等同“另存为”。");
+    auto *saveAs_=new QPushButton("另存为…");saveAs_->setObjectName("saveAs");
+    bypass_=new QCheckBox("全局旁路");bypass_->setObjectName("bypass");
+    top->addWidget(brand);top->addSpacing(14);top->addWidget(presetName_);top->addWidget(modifiedLabel_);top->addStretch();top->addWidget(save_);top->addWidget(saveAs_);top->addWidget(bypass_);root->addLayout(top);
+    {
+        // Remember which preset file the user last opened or saved, so a
+        // restart does not silently rename the current sound to "未命名".
+        const QString last=QSettings("V4W4L","v4w-gui").value("ui/lastPreset").toString();
+        if(!last.isEmpty()&&QFileInfo::exists(last)){presetPath_=last;presetName_->setText("当前音效 · "+QFileInfo(last).completeBaseName());}
+    }
+    auto *body=new QHBoxLayout;
+    auto *sidebar=new QWidget;sidebar->setObjectName("sidebar");sidebar->setFixedWidth(122);
+    auto *sidebarLayout=new QVBoxLayout(sidebar);sidebarLayout->setContentsMargins(0,0,0,0);sidebarLayout->setSpacing(10);
+    navigation_=new NavigationList;
+    navigation_->setObjectName("navigation");
+    navigation_->setFrameShape(QFrame::NoFrame);
+    navigation_->setItemDelegate(new NavigationDelegate(navigation_));
+    // Not uniform: the spacer row before "关于" is deliberately taller so it can
+    // push that entry to the bottom of the list.
+    navigation_->setUniformItemSizes(false);
+    navigation_->addItems({"均衡器","音色","动态","空间","卷积","预设","设置"});
+    navigation_->setSpacing(4);
+    // A spacer row pushes the About entry to the bottom of the same list. Using
+    // one list keeps the frame, rounded corners and selection colours identical;
+    // a second list looked like a different widget under the KDE style.
+    navSpacer_=new QListWidgetItem;
+    navSpacer_->setFlags(Qt::NoItemFlags);
+    navigation_->addItem(navSpacer_);
+    navSpacerRow_=navigation_->count()-1;
+    navigation_->addItem("关于");
+    navigation_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // The spacer has to follow the viewport, not just the window: the list gets
+    // its final height after the central layout runs.
+    navigation_->viewport()->installEventFilter(this);
+    sidebarLayout->addWidget(navigation_,1);
+    pages_=new QStackedWidget;pages_->setObjectName("pages");
+    const QList<QWidget *> content{makeEqPage(),makeTonePage(),makeDynamicsPage(),makeSpacePage(),makeConvolutionPage(),makePresetPage(),makeSettingsPage(),makeAboutPage()};
+    for(auto *w:content) { auto *scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(w);pages_->addWidget(scroll); }
+    body->addWidget(sidebar);body->addWidget(pages_,1);
+    auto *warningRow=new QHBoxLayout;warningLabel_=new QLabel;warningLabel_->setObjectName("warningBanner");warningLabel_->setWordWrap(true);warningLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);warningLabel_->hide();
+    warningLabel_->setStyleSheet("QLabel#warningBanner{background:#b3261e;color:#ffffff;border-radius:6px;padding:6px 10px;}");
+    auto *dismiss=new QPushButton("清除提示");dismiss->setObjectName("dismissWarning");dismiss->hide();warningRow->addWidget(warningLabel_,1);warningRow->addWidget(dismiss);root->addLayout(warningRow);root->addLayout(body,1);
+    connect(dismiss,&QPushButton::clicked,this,[this,dismiss]{warningLabel_->clear();warningLabel_->hide();dismiss->hide();});
+    client_.onWarning=[this,dismiss](const QString &text){warningLabel_->setText("⚠ "+text);warningLabel_->show();dismiss->show();};
+    auto *footer=new QHBoxLayout;auto *statusColumn=new QVBoxLayout;
+    auto *connectionRow=new QHBoxLayout;
+    controlStatus_=new QLabel("未连接控制端");controlStatus_->setObjectName("controlStatus");routeStatus_=new QLabel("路由：—");routeStatus_->setObjectName("routeStatus");
+    connectionRow->addWidget(controlStatus_);connectionRow->addWidget(routeStatus_);connectionRow->addStretch();statusColumn->addLayout(connectionRow);
+    meterStatus_=new QLabel("引擎采样率 —");revisionStatus_=new QLabel("处理状态：—");
+    targetLabel_=new QLabel("输出设备：—");targetLabel_->setObjectName("targetDevice");targetLabel_->setWordWrap(true);targetLabel_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    statusColumn->addWidget(targetLabel_);statusColumn->addWidget(meterStatus_);statusColumn->addWidget(revisionStatus_);
+    footer->addLayout(statusColumn,1);
+    inputMeter_=new StereoMeter("输入 · dBFS");outputMeter_=new StereoMeter("输出 · dBFS");
+    inputMeter_->setObjectName("inputStereoMeter");outputMeter_->setObjectName("outputStereoMeter");
+    footer->addWidget(inputMeter_,1);footer->addWidget(outputMeter_,1);footer->setSpacing(14);root->addLayout(footer);
+    setCentralWidget(central);
+    connect(navigation_,&QListWidget::currentRowChanged,this,[this](int row){
+        if(row<0)return;
+        if(row==navSpacerRow_)return;   // the spacer never owns a page
+        pages_->setCurrentIndex(row>navSpacerRow_?AboutPage:row);
+    });
+    navigation_->setCurrentRow(0);
+    // Start with the sidebar focused so its focus ring is visible at launch
+    // instead of appearing only after the first click.
+    navigation_->setFocus();
+    updateNavigationSpacer();
+    bindings_.insert("bypass",{bypass_,[this](auto v){QSignalBlocker b(bypass_);bypass_->setChecked(v.toBool());}});
+    connect(bypass_,&QCheckBox::toggled,this,[this](bool v){edit("bypass",v);});connect(save_,&QPushButton::clicked,this,&MainWindow::saveCurrent);connect(saveAs_,&QPushButton::clicked,this,&MainWindow::saveAs);
+    client_.onState=[this](const auto &state){applyState(state);};
+    client_.onReady=[this](bool ready){setReady(ready);};
+    client_.onStatus=[this](const auto &status){report(status);};
+    client_.onPending=[this](bool pending){
+        if(pending&&!restarting_)controlStatus_->setText("正在提交/确认参数…");
+        updateControlAvailability();
+    };
+    controlStatus_->setToolTip("控制端同步只表示已读取后端状态，不保证应用音频经过效果链。");
+    restartTimer_.setSingleShot(true);
+    connect(&restartTimer_,&QTimer::timeout,this,[this]{
+        finishBackendRestart("服务重启命令已完成，但未能重新同步后端。请检查 v4w.service 的用户日志。");
+    });
+    setReady(false);
+    meterClient_.onStereoPeaks=[this](float il,float ir,float ol,float oright){meterTelemetrySeen_=true;inputMeter_->observe(il,ir);outputMeter_->observe(ol,oright);};
+    meterClient_.onUnavailable=[this]{inputMeter_->setAvailable(false);outputMeter_->setAvailable(false);};
+    meterAnimation_.setInterval(33);
+    connect(&meterAnimation_,&QTimer::timeout,this,[this]{updateMeters();});
+    meterClock_.start();meterAnimation_.start();
+    if(connectDaemon) {
+        QString runtime=qEnvironmentVariable("XDG_RUNTIME_DIR");if(runtime.isEmpty())runtime="/tmp";
+        client_.start(runtime+"/v4w.sock");
+        meterClient_.start(runtime+"/v4w.sock");
+    }
+}
+void MainWindow::updateNavigationSpacer() {
+    if(!navSpacer_||!navigation_||adjustingNavSpacer_)return;
+    const int spacerRow=navigation_->row(navSpacer_);
+    if(spacerRow<0)return;
+    adjustingNavSpacer_=true;
+    // QListView applies the spacing on both sides of every row, so the fixed
+    // part is: top/bottom margins + all row heights + 2*spacing between rows.
+    const int spacing=navigation_->spacing();
+    int fixed=2*spacing+2*spacing*(navigation_->count()-1);
+    for(int i=0;i<navigation_->count();++i) {
+        if(i==spacerRow)continue;
+        fixed+=navigation_->sizeHintForRow(i);
+    }
+    const int available=navigation_->viewport()->height();
+    navSpacer_->setSizeHint(QSize(0,std::max(0,available-fixed)));
+    adjustingNavSpacer_=false;
+}
+void MainWindow::resizeEvent(QResizeEvent *event) {
+    QMainWindow::resizeEvent(event);
+    updateNavigationSpacer();
+}
+bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+    if(navigation_&&watched==navigation_->viewport()&&event->type()==QEvent::Resize)
+        updateNavigationSpacer();
+    return QMainWindow::eventFilter(watched,event);
+}
+void MainWindow::setPage(int page){
+    const int row=navigation_->row(navSpacer_);
+    const int target=(page==AboutPage&&row>=0)?row+1:(page==AboutPage?navigation_->count()-1:page);
+    navigation_->setCurrentRow(target);
+    pages_->setCurrentIndex(page);
+}
+void MainWindow::previewState(const QJsonObject &state){applyState(state);setReady(true);}
+QWidget *MainWindow::page(const QString &title,const QString &description) {
+    auto *w=new QWidget;auto *v=new QVBoxLayout(w);v->setContentsMargins(14,8,14,18);v->setSpacing(12);v->setAlignment(Qt::AlignTop);
+    auto *heading=new QLabel(title);auto f=heading->font();f.setPointSize(f.pointSize()+6);f.setBold(true);heading->setFont(f);v->addWidget(heading);
+    auto *sub=new QLabel(description);sub->setWordWrap(true);v->addWidget(sub);return w;
+}
+QGroupBox *MainWindow::card(QWidget *w,const QString &title) {
+    auto *box=new QGroupBox(title);auto *form=new QFormLayout(box);form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);form->setRowWrapPolicy(QFormLayout::WrapLongRows);form->setVerticalSpacing(12);form->setContentsMargins(14,20,14,14);
+    box->setMaximumWidth(1000);
+    auto *cards=static_cast<AdaptiveCards *>(w->property("adaptiveCards").value<QObject *>());
+    if(cards)cards->addCard(box);else static_cast<QVBoxLayout *>(w->layout())->addWidget(box);
+    return box;
+}
+QCheckBox *MainWindow::toggle(QFormLayout *form,const QString &label,const QString &field) {
+    auto *c=new QCheckBox(label);c->setObjectName(field);form->addRow(c);
+    bindings_.insert(field,{c,[c](auto v){c->setChecked(v.toBool());}});
+    // Off effects remain editable for preparation, with an explicit title badge.
+    if(field.endsWith("_enabled")) {
+        auto *box=qobject_cast<QGroupBox *>(form->parentWidget());
+        if(box){const QString title=box->title();
+            auto updateBadge=[box,title](bool on){box->setTitle(title+(on?" · 已启用":" · 未启用（可预调）"));};
+            updateBadge(false);connect(c,&QCheckBox::toggled,box,updateBadge);
+        }
+    }
+    connect(c,&QCheckBox::toggled,this,[this,field](bool v){edit(field,v);});return c;
+}
+ParameterControl *MainWindow::parameter(QFormLayout *form,const QString &label,const QString &field,double lo,double hi,double step,double def,const QString &unit,std::function<double(double)> encode,std::function<double(double)> decode) {
+    auto *control=new ParameterControl(lo,hi,step,def,unit);control->setObjectName(field);form->addRow(label,control);
+    bindings_.insert(field,{control,[control,decode](auto v){if(!control->editing())control->setValue(decode?decode(v.toDouble()):v.toDouble());}});
+    control->onChanged=[this,field,encode](double v){edit(field,encode?encode(v):v);};return control;
+}
+QComboBox *MainWindow::choice(QFormLayout *form,const QString &label,const QString &field,const QStringList &items) {
+    auto *c=new QComboBox;c->setObjectName(field);c->addItems(items);form->addRow(label,c);
+    bindings_.insert(field,{c,[c](auto v){QSignalBlocker b(c);c->setCurrentIndex(v.toInt());}});
+    connect(c,&QComboBox::currentIndexChanged,this,[this,field](int v){edit(field,v);});return c;
+}
+void MainWindow::edit(const QString &field,const QJsonValue &value) {if(applying_||!ready_)return;++editRevision_;setModified(true);client_.patch(field,value);}
+void MainWindow::updateControlAvailability() {
+    const bool editable = ready_ && !restarting_;
+    for (int page=0; page<pageCount; ++page) {
+        // Settings must stay reachable offline (backend restart lives there) and
+        // About is read-only, so neither is greyed out while disconnected.
+        if (page==SettingsPage || page==AboutPage) continue;
+        pages_->widget(page)->setEnabled(editable);
+    }
+    audioSettings_->setEnabled(editable);
+    quantumSettings_->setEnabled(editable);
+    bypass_->setEnabled(editable);
+    save_->setEnabled(editable);
+    refreshButton_->setEnabled(editable);
+    restartButton_->setEnabled(!restarting_ && !client_.pending());
+}
+void MainWindow::setReady(bool ready) {
+    ready_ = ready;
+    // Explicit error styling when the backend is unreachable, mirroring the
+    // warning banner colour; cleared as soon as a connection is confirmed.
+    controlStatus_->setStyleSheet(ready ? QString() :
+        QString("QLabel#controlStatus{background:#b3261e;color:#ffffff;border-radius:4px;padding:2px 6px;}"));
+    if (!ready) {
+        routeStatus_->setText("路由：—");
+        targetLabel_->setText("输出设备：—");
+        meterStatus_->setText("引擎采样率 —");
+        revisionStatus_->setText("处理状态：—");
+        if(envStatus_) envStatus_->setText("未连接");
+        if(envTarget_) envTarget_->setText("—");
+        if(envEngine_) envEngine_->setText("采样率 — · 处理块 —");
+    }
+    if (ready && waitingForBackend_)
+        finishBackendRestart("后端已重启，控制状态已重新同步。");
+    updateControlAvailability();
+}
+void MainWindow::setModified(bool modified){modified_=modified;modifiedLabel_->setText(modified?"● 已修改":"");}
+void MainWindow::report(const QString &text){
+    controlStatus_->setText(text);
+    if(envStatus_) envStatus_->setText(text);
+    controlStatus_->setToolTip(text+"\n控制端同步只表示已读取后端状态，不保证应用音频经过效果链。");
+}
+void MainWindow::applyState(const QJsonObject &o) {
+    applying_=true;
+    for(auto it=bindings_.begin();it!=bindings_.end();++it)if(o.contains(it.key()))it.value().apply(o.value(it.key()));
+    eq::Gains gains;QString error;if(EqPresetStore::parseGains(o.value("eq_gains").toArray(),gains,error)&&!eq_->editing())eq_->setGains(gains);
+    eq_->setActive(o.value("eq_enabled").toBool(),o.value("bypass").toBool());
+    if(o.value("sample_rate").toDouble()>0)eq_->setSampleRate(o.value("sample_rate").toDouble());
+    if(o.contains("preset_label")){
+        const QString label=o.value("preset_label").toString();
+        presetName_->setText(label.isEmpty()?"当前音效 · 未命名":"当前音效 · "+label);
+    }
+    if(o.contains("ir_path")){const QString ir=o.value("ir_path").toString();irPath_->setText(ir);irPath_->setToolTip(ir.isEmpty()?"尚未加载 IR":ir);irPath_->setCursorPosition(ir.size());}
+    if(o.contains("quantum")){
+        QSignalBlocker b(quantum_),s(scene_);const int q=o.value("quantum").toInt();const auto text=QString::number(q);
+        if(quantum_->findText(text)<0)quantum_->addItem(text);quantum_->setCurrentText(text);
+        scene_->setCurrentIndex(q==256?0:q==512?1:q==128?2:3);
+    }
+    const QString target=o.value("target").toString(),description=o.value("target_desc").toString();
+    targetDesc_=description.isEmpty()?target:description;
+    if(o.contains("preset_path")) presetPath_=o.value("preset_path").toString();
+    targetLabel_->setText("输出设备："+(description.isEmpty()?(target.isEmpty()?QString("—"):target):description));
+    targetLabel_->setToolTip(target);
+    const auto number=[&o](const QString &k){return o.contains(k)?QString::number(o.value(k).toDouble(),'g',5):QString("—");};
+    quantumStatus_->setText(QString("已保存 %1 · 启动 %2 · 当前块 %3 frames%4").arg(number("quantum"),number("active_quantum"),number("process_quantum"),o.contains("quantum")&&o.contains("active_quantum")&&o.value("quantum")!=o.value("active_quantum")?" · 需要重启 v4wd":""));
+    const bool linksKnown=o.contains("input_linked")&&o.contains("output_linked");
+    routeStatus_->setText(!linksKnown?"路由：—":o.value("input_linked").toBool()&&o.value("output_linked").toBool()?"路由已连接":"路由未完整连接");
+    if(envTarget_) envTarget_->setText(description.isEmpty()?(target.isEmpty()?QString("—"):target):description);
+    if(envEngine_) envEngine_->setText(QString("采样率 %1 Hz · 处理块 %2 · 已保存 Quantum %3")
+        .arg(o.value("sample_rate").toDouble()>0?QString::number(o.value("sample_rate").toInt()):QString("—"))
+        .arg(o.contains("process_quantum")?QString::number(o.value("process_quantum").toInt()):QString("—"))
+        .arg(o.contains("quantum")?QString::number(o.value("quantum").toInt()):QString("—")));
+    routeStatus_->setToolTip(QString("daemon 读到 PipeWire 连线：输入 %1 / 输出 %2。这只表示图中存在连线，程序不会录音回传，因此不能证明扬声器真的在发声。").arg(o.value("input_linked").toBool()?"已连接":"未连接",o.value("output_linked").toBool()?"已连接":"未连接"));
+    if(o.contains("sample_rate"))meterSampleRate_=o.value("sample_rate").toDouble();
+    if(o.contains("output_ceiling_db"))outputMeter_->setLimitDb(o.value("output_ceiling_db").toDouble());
+    outputMeter_->setLimitEnabled(o.value("output_safety_enabled").toBool(true));
+    if(auto *reduction=findChild<QLabel *>("limiterReduction")){
+        const bool safetyOn=o.value("output_safety_enabled").toBool(true);
+        const double applied=std::abs(o.value("limiter_reduction_db").toDouble());
+        if(!safetyOn) reduction->setText("已关闭");
+        else if(o.contains("limiter_reduction_db")&&applied>0.05)
+            reduction->setText(QString("%1 dB（上限 %2 dBFS）")
+                .arg(applied,0,'f',1)
+                .arg(o.value("output_ceiling_db").toDouble(-1.0),0,'f',1));
+        else reduction->setText("未介入");
+    }
+    // Full state stays at 1 Hz; telemetry refreshes without touching controls.
+    if(!meterTelemetrySeen_&&o.contains("input_peak_l")&&o.contains("input_peak_r")&&o.contains("output_peak_l")&&o.contains("output_peak_r")){
+        inputMeter_->observe(float(o.value("input_peak_l").toDouble()),float(o.value("input_peak_r").toDouble()));
+        outputMeter_->observe(float(o.value("output_peak_l").toDouble()),float(o.value("output_peak_r").toDouble()));
+    }
+    meterStatus_->setText(meterSampleRate_>0?QString("引擎采样率 %1 Hz").arg(meterSampleRate_,0,'g',6):"引擎采样率 —");
+    if(o.contains("control_revision")&&o.contains("applied_revision"))revisionStatus_->setText(o.value("process_quantum").toDouble()<=0?"等待音频处理":o.value("applied_revision").toDouble()>=o.value("control_revision").toDouble()?"音频线程已采用参数":"参数已接受 · 等待音频线程采用");else revisionStatus_->setText("处理状态：—");
+    revisionStatus_->setToolTip("仅报告参数快照采用情况，不保证路由或实际扬声器出声。");report("控制端已同步");applying_=false;
+}
+bool MainWindow::event(QEvent *event) {
+    const bool result=QMainWindow::event(event);
+    if(event->type()==QEvent::WindowStateChange||event->type()==QEvent::Show||event->type()==QEvent::Hide){
+        const bool active=isVisible()&&!isMinimized();
+        meterClient_.setActive(active);
+        if(active){meterClock_.restart();meterAnimation_.start();}
+        else meterAnimation_.stop();
+    }
+    return result;
+}
+void MainWindow::updateMeters(){
+    const double seconds=meterClock_.restart()/1000.0;
+    inputMeter_->advance(seconds);outputMeter_->advance(seconds);
+}
+QString MainWindow::defaultPresetFileName() const {
+    // First save asks for a name: default to the device the sound is playing to.
+    QString name=targetDesc_.trimmed();
+    if(name.isEmpty())name="v4w-effects";
+    name.replace(QRegularExpression(R"([\\/:*?"<>|])"),"_");
+    name=name.trimmed();
+    if(name.isEmpty())name="v4w-effects";
+    return name.left(80);
+}
+
+void MainWindow::resetAllEffects(bool ask) {
+    if(ask&&QMessageBox::question(this,"重置全部效果",
+            "把全部效果参数恢复默认（EQ、音色、动态、空间、卷积、预设名都会清空）。\n"
+            "输出设备、Quantum 与安全限幅开关保持不变，磁盘上的预设文件不会被改动。\n\n继续？")
+        !=QMessageBox::Yes) return;
+    client_.command({{"cmd","reset"}},[this](bool ok,const auto &){
+        if(!ok) return;
+        presetPath_.clear();
+        presetName_->setText("当前音效 · 未命名");
+        setModified(false);
+        report("已重置全部效果");
+    });
+}
+
+void MainWindow::saveCurrent() {
+    // A real source path decides this, never the displayed label.
+    if(!presetPath_.isEmpty()) {
+        const bool compatibility=presetPath_.endsWith(".vpf",Qt::CaseInsensitive);
+        saveGlobalToPath(presetPath_,compatibility);
+        return;
+    }
+    saveAs();
+}
+
+void MainWindow::saveAs() {
+    QString path=QFileDialog::getSaveFileName(this,"另存为全局音效",
+        QDir::homePath()+"/"+defaultPresetFileName()+".json",
+        "V4W4L 音效 (*.json);;ViPER preset (*.vpf)");
+    if(path.isEmpty())return;
+    const bool compatibility=path.endsWith(".vpf",Qt::CaseInsensitive);
+    if(!compatibility&&!path.endsWith(".json",Qt::CaseInsensitive))path+=".json";
+    saveGlobalToPath(path,compatibility);
+}
+
+void MainWindow::saveGlobal(bool compatibility) {
+    QString path=QFileDialog::getSaveFileName(this,compatibility?"导出 VPF 兼容音效":"另存为全局音效",
+        QDir::homePath()+"/"+defaultPresetFileName()+(compatibility?".vpf":".json"),
+        compatibility?"ViPER preset (*.vpf)":"V4W4L 音效 (*.json)");
+    if(path.isEmpty())return;
+    const QString suffix=compatibility?".vpf":".json";if(!path.endsWith(suffix,Qt::CaseInsensitive))path+=suffix;
+    saveGlobalToPath(path,compatibility);
+}
+void MainWindow::rememberPreset(const QString &path) {
+    QSettings settings("V4W4L","v4w-gui");
+    settings.setValue("ui/lastPreset",path);
+    // Keep the folder of the file the user actually used in the preset library
+    // instead of hard-coding system locations.
+    const QString dir=QFileInfo(path).absolutePath();
+    auto sources=settings.value("ui/presetSources").toStringList();
+    if(!dir.isEmpty()&&!sources.contains(dir)) { sources<<dir; settings.setValue("ui/presetSources",sources); }
+}
+void MainWindow::saveGlobalToPath(const QString &path,bool compatibility) {
+    const auto revision=editRevision_;
+    client_.command({{"cmd",compatibility?"save_preset":"save_json"},{"scope","effects"},{"path",path}},[this,path,compatibility,revision](bool ok,const auto &){if(!ok)return;if(!compatibility){presetPath_=path;presetName_->setText("当前音效 · "+QFileInfo(path).completeBaseName());if(editRevision_==revision)setModified(false);rememberPreset(path);client_.patch("preset_label",QFileInfo(path).completeBaseName());client_.patch("preset_path",path);}report(compatibility?"兼容音效导出成功":"全局音效保存成功（不含 Quantum）");});
+}
+void MainWindow::loadGlobal(const QString &path) {
+    if(path.isEmpty())return;
+    const auto revision=editRevision_;
+    client_.command({{"cmd",path.endsWith(".vpf",Qt::CaseInsensitive)?"load_preset":"load_json"},{"path",path}},[this,path,revision](bool ok,const auto &){if(!ok)return;presetPath_=path;presetName_->setText("当前音效 · "+QFileInfo(path).completeBaseName());rememberPreset(path);client_.patch("preset_label",QFileInfo(path).completeBaseName());client_.patch("preset_path",path);if(editRevision_==revision)setModified(false);});
+}
+}

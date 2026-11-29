@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+#include "DaemonClient.h"
+#include "EqPresetStore.h"
+#include "MeterClient.h"
+#include "MeterBallistics.h"
+#include <QElapsedTimer>
+#include <QTimer>
+#include <QMainWindow>
+#include <QMap>
+#include <functional>
+class QListWidget;
+class QStackedWidget;
+class QCheckBox;
+class QLabel;
+class QGroupBox;
+class QFormLayout;
+class QComboBox;
+class QLineEdit;
+class QListWidgetItem;
+class QResizeEvent;
+class QPushButton;
+class QProgressBar;
+class GuiUiTest;
+namespace v4w::gui {
+class ParameterControl;
+class EqEditor;
+class StereoMeter;
+class MainWindow : public QMainWindow {
+public:
+    explicit MainWindow(bool connectDaemon = true, QWidget *parent = nullptr);
+    void setPage(int page);
+    void updateNavigationSpacer();
+    // Read-only/offline injection for offscreen visual regression tests.
+    void previewState(const QJsonObject &state);
+    // Nav/page order. Kept explicit so tests and the offline-guard logic do
+    // not depend on "the settings page is the last one".
+    enum Page { EqPage = 0, TonePage, DynamicsPage, SpacePage, ConvolutionPage,
+                PresetPage, SettingsPage, AboutPage, PageCount };
+    static constexpr int pageCount = PageCount;
+private:
+    struct Binding { QWidget *widget; std::function<void(const QJsonValue &)> apply; };
+    QWidget *makeEqPage();
+    QWidget *makeTonePage();
+    QWidget *makeDynamicsPage();
+    QWidget *makeSpacePage();
+    QWidget *makeConvolutionPage();
+    QWidget *makePresetPage();
+    QWidget *makeSettingsPage();
+    QWidget *makeAboutPage();
+    QWidget *page(const QString &title,const QString &description);
+    QGroupBox *card(QWidget *page,const QString &title);
+    QCheckBox *toggle(QFormLayout *form,const QString &label,const QString &field);
+    ParameterControl *parameter(QFormLayout *form,const QString &label,const QString &field,
+                               double minimum,double maximum,double step,double def,const QString &unit={},
+                               std::function<double(double)> encode={},std::function<double(double)> decode={});
+    QComboBox *choice(QFormLayout *form,const QString &label,const QString &field,const QStringList &choices);
+    void edit(const QString &field,const QJsonValue &value);
+    void applyState(const QJsonObject &state);
+    void setReady(bool ready);
+    void setModified(bool modified);
+    void saveGlobal(bool compatibility=false);
+    void saveGlobalToPath(const QString &path,bool compatibility);
+    // Overwrite the file this sound came from; falls back to Save As when the
+    // GUI never saw a source path (for example right after a restart).
+    void resetAllEffects(bool ask=true);
+    void saveCurrent();
+    void saveAs();
+    QString defaultPresetFileName() const;
+    void rememberPreset(const QString &path);
+    friend class ::GuiUiTest;
+    void loadGlobal(const QString &path);
+    void report(const QString &message);
+    void runChannelTest();
+    void updateMeters();
+    void restartBackend();
+    QWidget *audioSettings_ = nullptr, *quantumSettings_ = nullptr;
+    QPushButton *restartButton_ = nullptr, *refreshButton_ = nullptr;
+    QLabel *restartStatus_ = nullptr;
+    void updateControlAvailability();
+    void finishBackendRestart(const QString &message);
+    QTimer restartTimer_;
+    bool restarting_ = false, waitingForBackend_ = false;
+    DaemonClient client_;
+    MeterClient meterClient_;
+    QTimer meterAnimation_;
+    QElapsedTimer meterClock_;
+    double meterSampleRate_=0;
+    bool meterTelemetrySeen_=false;
+protected:
+    bool event(QEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
+private:
+    QMap<QString,Binding> bindings_;
+    QListWidget *navigation_;
+    // The About entry lives in the same list (so it inherits the exact same
+    // frame/selection styling) but sits below a non-interactive spacer row that
+    // stretches to fill the viewport.
+    QListWidgetItem *navSpacer_=nullptr;
+    int navSpacerRow_=-1;
+    bool adjustingNavSpacer_=false;
+    QStackedWidget *pages_;
+    EqEditor *eq_;
+    QCheckBox *bypass_;
+    QLabel *presetName_,*modifiedLabel_,*controlStatus_,*routeStatus_,*meterStatus_,*revisionStatus_,*quantumStatus_;
+    QLabel *envStatus_=nullptr,*envTarget_=nullptr,*envEngine_=nullptr;
+    QLineEdit *irPath_=nullptr;
+    QPushButton *save_;
+    QComboBox *quantum_, *scene_;
+    QLabel *targetLabel_,*warningLabel_;
+    StereoMeter *inputMeter_=nullptr,*outputMeter_=nullptr;
+    quint64 editRevision_=0;
+    QString presetPath_;
+    QString targetDesc_;
+    bool applying_=false,modified_=false,ready_=false;
+};
+}

@@ -1,0 +1,33 @@
+# Maintainer: V4W4L contributors
+pkgname=v4w4l-git
+pkgver=1.0.0rc2
+pkgrel=1
+pkgdesc="ViPER4Windows-style DSP for PipeWire (v4wd + Qt6 GUI)"
+arch=('x86_64')
+url="https://github.com/MC-DALIU/v4w4l"
+license=('GPL-3.0-only')
+depends=('pipewire' 'wireplumber' 'qt6-base' 'fftw' 'libsndfile' 'nlohmann-json')
+makedepends=('cmake' 'ninja' 'git')
+_repo="https://github.com/MC-DALIU/v4w4l.git"
+source=("$pkgname::git+$_repo")
+sha256sums=('SKIP')
+
+pkgver() {
+    cd "$srcdir/$pkgname"
+    printf "r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+    cmake -S "$srcdir/$pkgname" -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr
+    cmake --build build
+}
+
+check() {
+    ctest --test-dir build --output-on-failure
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+}

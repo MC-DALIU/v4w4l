@@ -1,0 +1,43 @@
+app-id: io.github.v4w4l.V4W4L
+runtime: org.kde.Platform
+runtime-version: '6.8'
+sdk: org.kde.Sdk
+command: v4w-gui
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --filesystem=xdg-run/pipewire-0
+  - --filesystem=xdg-run/v4w.sock
+  - --talk-name=org.freedesktop.portal.Desktop
+modules:
+  - name: fftw
+    buildsystem: autotools
+    config-opts:
+      - --enable-float
+      - --enable-shared
+      - --disable-static
+      - --disable-doc
+      - --enable-threads
+    sources:
+      - type: archive
+        url: https://www.fftw.org/fftw-3.3.10.tar.gz
+        sha256: 56c932549852cddcfafdab3820b0200c7742675be92179e59e6215b340e26467
+  - name: nlohmann-json
+    buildsystem: simple
+    build-commands:
+      - install -Dm644 json.hpp /app/include/nlohmann/json.hpp
+    sources:
+      - type: file
+        url: https://raw.githubusercontent.com/nlohmann/json/v3.11.3/single_include/nlohmann/json.hpp
+        sha256: 9bea4c8066ef4a1c206b2be5a36302f8926f7fdc6087af5d20b417d0cf103ea6
+  # Build from a source archive produced by `git archive`, so only tracked
+  # files are packaged (no _vendor/, research/, data/ or build trees).
+  - name: v4w4l
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+    sources:
+      - type: archive
+        path: ../../dist/v4w4l-1.0.0-rc2.tar.gz
+        sha256: 84ccf7ecad5df7387a9c81d0ad11fba19aa8a0ba9f2663b2483d40bb6a9fac82
