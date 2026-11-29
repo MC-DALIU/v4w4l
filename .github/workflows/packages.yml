@@ -28,15 +28,25 @@ jobs:
           su builder -c "cd '$GITHUB_WORKSPACE/packaging/aur/v4w4l' && makepkg -f --noconfirm"
           mkdir -p /out
           cp "$GITHUB_WORKSPACE"/packaging/aur/v4w4l/*.pkg.tar.zst /out/
-      - name: Smoke test package
+      - name: Inspect package payload
         run: |
           pkg=$(ls /out/*.pkg.tar.zst)
-          bsdtar -tf "$pkg" | grep -E 'usr/bin/(v4wd|v4w-gui)$|usr/lib/systemd/user/v4w.service$|applications/.*\.desktop$'
-          pacman -U --noconfirm "$pkg"
-          test -x /usr/bin/v4wd && test -x /usr/bin/v4w-gui
+          bsdtar -tf "$pkg" | grep -E 'usr/bin/(v4wd|v4w-gui)$'
+          bsdtar -tf "$pkg" | grep -E 'usr/lib/systemd/user/v4w.service$'
+          bsdtar -tf "$pkg" | grep -E 'applications/.*\.desktop$'
+      - name: Install package
+        run: pacman -U --noconfirm /out/*.pkg.tar.zst
+      - name: Verify installed files
+        run: |
+          test -x /usr/bin/v4wd
+          test -x /usr/bin/v4w-gui
           test -f /usr/lib/systemd/user/v4w.service
-          desktop-file-validate /usr/share/applications/io.github.v4w4l.V4W4L.desktop
-          ldd /usr/bin/v4w-gui | (! grep 'not found')
+      - name: Validate desktop entry
+        run: desktop-file-validate /usr/share/applications/io.github.v4w4l.V4W4L.desktop
+      - name: Check runtime libraries
+        run: ldd /usr/bin/v4w-gui | (! grep 'not found')
+      - name: Remove package
+        run: |
           pacman -R --noconfirm v4w4l
           test ! -e /usr/bin/v4wd
       - uses: actions/upload-artifact@v4
@@ -54,7 +64,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential cmake ninja-build pkg-config \
             qt6-base-dev libpipewire-0.3-dev libfftw3-dev libsndfile1-dev \
-            nlohmann-json3-dev libgl-dev
+            nlohmann-json3-dev libgl-dev desktop-file-utils
       - name: Build and test
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -65,13 +75,18 @@ jobs:
         run: |
           cd build && cpack -G DEB
           mkdir -p /tmp/out && cp *.deb /tmp/out/
-      - name: Smoke test package
+      - name: Install package
+        run: sudo apt-get install -y /tmp/out/*.deb
+      - name: Verify installed files
         run: |
-          sudo apt-get install -y /tmp/out/*.deb
-          test -x /usr/bin/v4wd && test -x /usr/bin/v4w-gui
-          ldd /usr/bin/v4w-gui | (! grep 'not found')
-          desktop-file-validate /usr/share/applications/io.github.v4w4l.V4W4L.desktop
-          sudo apt-get remove -y v4w4l
+          test -x /usr/bin/v4wd
+          test -x /usr/bin/v4w-gui
+      - name: Validate desktop entry
+        run: desktop-file-validate /usr/share/applications/io.github.v4w4l.V4W4L.desktop
+      - name: Check runtime libraries
+        run: ldd /usr/bin/v4w-gui | (! grep 'not found')
+      - name: Remove package
+        run: sudo apt-get remove -y v4w4l
       - uses: actions/upload-artifact@v4
         with:
           name: deb-package
@@ -99,13 +114,20 @@ jobs:
         run: |
           cd build && cpack -G RPM
           mkdir -p /out && cp *.rpm /out/
-      - name: Smoke test package
+      - name: Install package
+        run: rpm -i --nodeps /out/*.rpm
+      - name: Verify installed files
         run: |
-          rpm -i --nodeps /out/*.rpm
-          test -x /usr/bin/v4wd && test -x /usr/bin/v4w-gui
-          ldd /usr/bin/v4w-gui | (! grep 'not found')
-          desktop-file-validate /usr/share/applications/io.github.v4w4l.V4W4L.desktop
+          test -x /usr/bin/v4wd
+          test -x /usr/bin/v4w-gui
+      - name: Validate desktop entry
+        run: desktop-file-validate /usr/share/applications/io.github.v4w4l.V4W4L.desktop
+      - name: Check runtime libraries
+        run: ldd /usr/bin/v4w-gui | (! grep 'not found')
+      - name: Remove package
+        run: |
           rpm -e v4w4l
+          test ! -e /usr/bin/v4wd
       - uses: actions/upload-artifact@v4
         with:
           name: rpm-package
@@ -114,6 +136,7 @@ jobs:
   release:
     name: Attach packages to the release
     needs: [arch, deb, rpm]
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

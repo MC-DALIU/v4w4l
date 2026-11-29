@@ -25,7 +25,7 @@ fi
 
 removed=0
 skipped=0
-while IFS= read -r file; do
+while IFS= read -r file || [ -n "$file" ]; do
     [ -n "$file" ] || continue
     case "$file" in
         /usr/*) ;;
