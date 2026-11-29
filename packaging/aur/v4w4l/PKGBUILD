@@ -26,9 +26,11 @@ build() {
 }
 
 check() {
+    cd "$srcdir/$pkgname-${_tag#v}"
     ctest --test-dir build --output-on-failure
 }
 
 package() {
+    cd "$srcdir/$pkgname-${_tag#v}"
     DESTDIR="$pkgdir" cmake --install build
 }
