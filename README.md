@@ -92,10 +92,27 @@ Run straight from the build tree instead (no install, no autostart):
 ./build/v4w-gui
 ```
 
-### Flatpak
+### Prebuilt packages
 
-`packaging/flatpak/` contains a local manifest that builds from a `git archive`
-tarball (`packaging/make-source-archive.sh`). It is not published on Flathub.
+Every tagged release ships native packages built in CI (`.github/workflows/packages.yml`):
+
+| Format | File | Built on |
+|---|---|---|
+| pacman | `v4w4l-<version>-1-x86_64.pkg.tar.zst` | Arch Linux container |
+| deb | `v4w4l_<version>_amd64.deb` | Ubuntu 24.04 |
+| rpm | `v4w4l-<version>-1.x86_64.rpm` | Fedora container |
+
+```bash
+sudo pacman -U v4w4l-1.0.0rc3-1-x86_64.pkg.tar.zst   # Arch
+sudo apt install ./v4w4l_1.0.0rc3_amd64.deb          # Debian/Ubuntu
+sudo dnf install ./v4w4l-1.0.0rc3-1.x86_64.rpm       # Fedora
+systemctl --user daemon-reload && systemctl --user enable --now v4w.service
+```
+
+The packages install the same files as `cmake --install`; removing them leaves your
+settings in `~/.config/v4w` untouched. The pacman recipe lives in
+[`packaging/aur/`](packaging/aur/) and the deb/rpm metadata in the CPack block of
+`CMakeLists.txt`.
 
 ## Using it
 

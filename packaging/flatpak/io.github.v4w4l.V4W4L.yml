@@ -31,13 +31,13 @@ modules:
       - type: file
         url: https://raw.githubusercontent.com/nlohmann/json/v3.11.3/single_include/nlohmann/json.hpp
         sha256: 9bea4c8066ef4a1c206b2be5a36302f8926f7fdc6087af5d20b417d0cf103ea6
-  # GitHub's tag archive only contains tracked files, so no local analysis or
-  # build directories can leak into the bundle.
+  # Local-only manifest: run packaging/make-source-archive.sh first, which
+  # produces a tarball containing just the tracked files.
   - name: v4w4l
     buildsystem: cmake-ninja
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
     sources:
       - type: archive
-        url: https://github.com/MC-DALIU/v4w4l/archive/refs/tags/v1.0.0-rc2.tar.gz
-        sha256: c16282a46769baff5873c4a9f1c4ab7049542388c90d83bb92d23837b300536b
+        path: ../../dist/v4w4l-1.0.0-rc3.tar.gz
+        sha256: REPLACE_WITH_TARBALL_SHA256

@@ -1,0 +1,123 @@
+name: packages
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  arch:
+    name: Arch package (pacman)
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install build tools
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git cmake ninja \
+            qt6-base fftw libsndfile nlohmann-json pipewire
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build package
+        run: |
+          useradd -m builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          su builder -c "cd '$GITHUB_WORKSPACE/packaging/aur/v4w4l' && makepkg -f --noconfirm"
+          mkdir -p /out
+          cp "$GITHUB_WORKSPACE"/packaging/aur/v4w4l/*.pkg.tar.zst /out/
+      - name: Inspect package
+        run: |
+          pkg=$(ls /out/*.pkg.tar.zst)
+          bsdtar -tf "$pkg" | grep -E 'usr/bin/(v4wd|v4w-gui)$|usr/lib/systemd/user/v4w.service$|applications/.*\.desktop$'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch-package
+          path: /out/*.pkg.tar.zst
+
+  deb:
+    name: Debian/Ubuntu package (deb)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build pkg-config \
+            qt6-base-dev libpipewire-0.3-dev libfftw3-dev libsndfile1-dev \
+            nlohmann-json3-dev libgl-dev
+      - name: Build and test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+      - name: Create package
+        run: |
+          cd build && cpack -G DEB
+          mkdir -p /tmp/out && cp *.deb /tmp/out/
+      - name: Smoke test package
+        run: |
+          sudo apt-get install -y /tmp/out/*.deb
+          test -x /usr/bin/v4wd && test -x /usr/bin/v4w-gui
+          ldd /usr/bin/v4w-gui | (! grep 'not found')
+          desktop-file-validate /usr/share/applications/io.github.v4w4l.V4W4L.desktop
+          sudo apt-get remove -y v4w4l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-package
+          path: /tmp/out/*.deb
+
+  rpm:
+    name: Fedora package (rpm)
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - name: Install build tools
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            cmake ninja-build gcc-c++ pkgconf-pkg-config \
+            qt6-qtbase-devel pipewire-devel fftw-devel libsndfile-devel \
+            nlohmann-json-devel rpm-build desktop-file-utils
+      - uses: actions/checkout@v4
+      - name: Build and test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+      - name: Create package
+        run: |
+          cd build && cpack -G RPM
+          mkdir -p /out && cp *.rpm /out/
+      - name: Smoke test package
+        run: |
+          rpm -i /out/*.rpm
+          test -x /usr/bin/v4wd && test -x /usr/bin/v4w-gui
+          ldd /usr/bin/v4w-gui | (! grep 'not found')
+          desktop-file-validate /usr/share/applications/io.github.v4w4l.V4W4L.desktop
+          rpm -e v4w4l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm-package
+          path: /out/*.rpm
+
+  release:
+    name: Attach packages to the release
+    needs: [arch, deb, rpm]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: List artifacts
+        run: find artifacts -type f -maxdepth 2 -printf '%p %s bytes\n'
+      - name: Publish release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true

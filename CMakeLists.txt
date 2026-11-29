@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(v4w4l VERSION 1.0.0 LANGUAGES CXX)
 # Release tag used by packaging metadata (pre-release until a real-hardware pass).
-set(V4W_RELEASE_TAG "1.0.0-rc2" CACHE STRING "Release tag for packaging metadata")
+set(V4W_RELEASE_TAG "1.0.0-rc3" CACHE STRING "Release tag for packaging metadata")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -125,3 +125,35 @@ install(FILES packaging/v4w4l.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hic
 install(FILES packaging/io.github.v4w4l.V4W4L.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
 install(DIRECTORY schema DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/v4w4l)
 install(FILES README.md LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/v4w4l)
+
+# ---------------------------------------------------------------------------
+# Native packages (optional): `cpack -G DEB`, `-G RPM`, `-G TGZ`
+# Arch users get a pacman package from packaging/aur/ instead.
+# ---------------------------------------------------------------------------
+set(CPACK_PACKAGE_NAME "v4w4l")
+set(CPACK_PACKAGE_VENDOR "V4W4L contributors")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "ViPER4Windows-style playback DSP for PipeWire")
+set(CPACK_PACKAGE_DESCRIPTION "Native Linux/PipeWire playback DSP with a Qt6 control panel: 18-band EQ, bass, clarity, Cure+, tube, compressor, Smart Volume, reverb, 3D, VHE, convolution and a true-peak safety limiter.")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_CONTACT "MC-DALIU <2263157943@qq.com>")
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+set(CPACK_RESOURCE_FILE_README "${CMAKE_CURRENT_SOURCE_DIR}/README.md")
+set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/MC-DALIU/v4w4l")
+
+# Debian / Ubuntu
+set(CPACK_DEBIAN_PACKAGE_MAINTAINER "MC-DALIU <2263157943@qq.com>")
+set(CPACK_DEBIAN_PACKAGE_SECTION "sound")
+set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "wireplumber")
+set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+
+# Fedora / RHEL
+set(CPACK_RPM_PACKAGE_LICENSE "GPL-3.0-only")
+set(CPACK_RPM_PACKAGE_GROUP "Applications/Multimedia")
+set(CPACK_RPM_PACKAGE_REQUIRES "pipewire, qt6-qtbase, fftw-libs-single, libsndfile")
+set(CPACK_RPM_PACKAGE_SUGGESTS "wireplumber")
+set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
+set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION "/usr/lib/systemd/user")
+
+include(CPack)

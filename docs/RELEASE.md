@@ -30,7 +30,7 @@
 | CMake + CTest | ✅ | 15 项测试；干净克隆 0 警告、全部通过 |
 | systemd user unit | ✅ | `packaging/v4w.service.in` |
 | AUR | ⏸ 待上传 | `packaging/aur/v4w4l` 与 `v4w4l-git` 已本地实测（`makepkg` + 15/15 CTest）；AUR 新账号注册暂停，暂不上传 |
-| Flatpak | ✅ 本地构建 | 2026-11-21 `flatpak-builder` 构建成功；沙箱内可见 `pipewire-0`/`v4w.sock`，未做交互实测 |
+| pacman / deb / rpm | ✅ 发布包 | 标签触发 CI 构建三种原生包并附到 release；pacman 包已在本机实装/卸载验证 |
 | 与 V4W 的 ABX / 逐样本校准 | ❌ | 未做，因此不宣称复刻 |
 
 ## 应用级设置（不写入音效预设）
@@ -64,4 +64,4 @@ sh packaging/make-source-archive.sh 1.0.0-rc2
 - 与原版仍是行为近似；`example preset` 这类重低音预设已被安全限幅兜住，但不等于等效原版听感。
 - 界面只有简体中文。
 - 关闭安全限幅后，输出可能越过满刻度并在设备端削波。
-- Flatpak 尚未在 Flathub 发布；AUR 包已就绪，等 AUR 恢复新账号注册后再上传。
+- 三种原生包随 release 提供；AUR 包已就绪，等 AUR 恢复新账号注册后再上传。

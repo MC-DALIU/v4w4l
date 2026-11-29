@@ -97,9 +97,26 @@ sudo sh packaging/uninstall.sh build/install_manifest.txt
 ./build/v4w-gui
 ```
 
-### Flatpak
+### 预编译包
 
-`packaging/flatpak/` 里是本地清单，从 GitHub 标签归档构建；尚未发布到 Flathub。
+每个打标签的版本都会由 CI（`.github/workflows/packages.yml`）构建原生安装包：
+
+| 格式 | 文件 | 构建环境 |
+|---|---|---|
+| pacman | `v4w4l-<版本>-1-x86_64.pkg.tar.zst` | Arch Linux 容器 |
+| deb | `v4w4l_<版本>_amd64.deb` | Ubuntu 24.04 |
+| rpm | `v4w4l-<版本>-1.x86_64.rpm` | Fedora 容器 |
+
+```bash
+sudo pacman -U v4w4l-1.0.0rc3-1-x86_64.pkg.tar.zst   # Arch
+sudo apt install ./v4w4l_1.0.0rc3_amd64.deb          # Debian/Ubuntu
+sudo dnf install ./v4w4l-1.0.0rc3-1.x86_64.rpm       # Fedora
+systemctl --user daemon-reload && systemctl --user enable --now v4w.service
+```
+
+安装内容与 `cmake --install` 相同；卸载这些包不会删除 `~/.config/v4w` 里的设置。
+pacman 的 PKGBUILD 在 [`packaging/aur/`](packaging/aur/)，deb/rpm 的元数据在
+`CMakeLists.txt` 的 CPack 段落里。
 
 ## 使用方法
 
