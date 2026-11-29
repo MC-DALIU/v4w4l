@@ -1,0 +1,30 @@
+# Maintainer: MC-DALIU <2263157943@qq.com>
+pkgname=v4w4l
+pkgver=1.0.0rc2
+pkgrel=1
+pkgdesc="ViPER4Windows-style playback DSP for PipeWire (v4wd daemon + Qt6 control panel)"
+arch=('x86_64')
+url="https://github.com/MC-DALIU/v4w4l"
+license=('GPL-3.0-only')
+depends=('pipewire' 'qt6-base' 'fftw' 'libsndfile' 'nlohmann-json')
+makedepends=('cmake' 'ninja')
+optdepends=('wireplumber: recommended session manager')
+install="$pkgname.install"
+source=("$pkgname-$pkgver.tar.gz::https://github.com/MC-DALIU/v4w4l/archive/refs/tags/v1.0.0-rc2.tar.gz")
+sha256sums=('c16282a46769baff5873c4a9f1c4ab7049542388c90d83bb92d23837b300536b')
+
+build() {
+    cmake -S "$pkgname-1.0.0-rc2" -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DBUILD_TESTING=ON
+    cmake --build build
+}
+
+check() {
+    ctest --test-dir build --output-on-failure
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+}

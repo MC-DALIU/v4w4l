@@ -1,0 +1,17 @@
+post_install() {
+    echo "==> V4W4L is installed."
+    echo "==> Enable the per-user DSP daemon:"
+    echo "      systemctl --user daemon-reload"
+    echo "      systemctl --user enable --now v4w.service"
+    echo "==> Then start the control panel from the application menu (V4W4L Control Panel)."
+}
+
+post_upgrade() {
+    post_install
+}
+
+pre_remove() {
+    echo "==> Stopping v4w.service for the current user is left to you:"
+    echo "      systemctl --user disable --now v4w.service"
+    echo "==> User settings in ~/.config/v4w are not removed by this package."
+}

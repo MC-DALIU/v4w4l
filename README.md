@@ -59,8 +59,8 @@ its volume keys keep working. `--takeover` is available for the older
 
 ### Arch Linux (AUR)
 
-The `v4w4l-git` PKGBUILD lives in [`packaging/PKGBUILD`](packaging/PKGBUILD); the AUR
-package is not published yet.
+`v4w4l` and `v4w4l-git` PKGBUILDs are ready in [`packaging/aur/`](packaging/aur/);
+they are not published to the AUR yet.
 
 ### From source
 
