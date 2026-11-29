@@ -37,13 +37,6 @@ jobs:
           fi
           mkdir -p /out
           cp /tmp/src/packaging/aur/v4w4l/*.pkg.tar.zst /out/
-      - name: Inspect package payload
-        run: |
-          pkg=$(ls /out/*.pkg.tar.zst)
-          tar --zstd -tf "$pkg" > /tmp/payload.txt
-          grep -E 'usr/bin/(v4wd|v4w-gui)$' /tmp/payload.txt
-          grep -E 'usr/lib/systemd/user/v4w.service$' /tmp/payload.txt
-          grep -E 'applications/.*\.desktop$' /tmp/payload.txt
       - name: Install package
         run: pacman -U --noconfirm /out/*.pkg.tar.zst
       - name: Verify installed files
