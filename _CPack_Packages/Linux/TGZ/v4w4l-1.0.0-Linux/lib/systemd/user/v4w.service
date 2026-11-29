@@ -1,0 +1,17 @@
+[Unit]
+Description=V4W4L DSP daemon (PipeWire)
+Documentation=https://github.com/MC-DALIU/v4w4l
+After=pipewire.service wireplumber.service
+PartOf=pipewire.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/v4wd --stream-route
+Restart=on-failure
+RestartSec=2
+# The daemon creates a virtual sink and changes the default sink while running.
+# Stop it to restore the original default sink.
+Nice=-5
+
+[Install]
+WantedBy=default.target

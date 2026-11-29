@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=V4W4L Control Panel
+Comment=ViPER4Windows-style audio effects for PipeWire
+Exec=v4w-gui
+Icon=io.github.v4w4l.V4W4L
+Terminal=false
+Categories=AudioVideo;Audio;

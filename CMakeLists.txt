@@ -1,7 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
 project(v4w4l VERSION 1.0.0 LANGUAGES CXX)
 # Release tag used by packaging metadata (pre-release until a real-hardware pass).
-set(V4W_RELEASE_TAG "1.0.0-rc3" CACHE STRING "Release tag for packaging metadata")
+set(V4W_RELEASE_TAG "1.0.0-rc4" CACHE STRING "Release tag for packaging metadata")
+# Ecosystem-specific spellings of the same pre-release version.
+string(REPLACE "-" "" V4W_PKG_VERSION_ALNUM "${V4W_RELEASE_TAG}")   # 1.0.0rc4 (pacman/rpm)
+string(REPLACE "-" "~" V4W_PKG_VERSION_DEB "${V4W_RELEASE_TAG}")    # 1.0.0~rc4 (deb)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -135,6 +138,8 @@ set(CPACK_PACKAGE_VENDOR "V4W4L contributors")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "ViPER4Windows-style playback DSP for PipeWire")
 set(CPACK_PACKAGE_DESCRIPTION "Native Linux/PipeWire playback DSP with a Qt6 control panel: 18-band EQ, bass, clarity, Cure+, tube, compressor, Smart Volume, reverb, 3D, VHE, convolution and a true-peak safety limiter.")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_DEBIAN_PACKAGE_VERSION "${V4W_PKG_VERSION_DEB}")
+set(CPACK_RPM_PACKAGE_VERSION "${V4W_PKG_VERSION_ALNUM}")
 set(CPACK_PACKAGE_CONTACT "MC-DALIU <2263157943@qq.com>")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
 set(CPACK_RESOURCE_FILE_README "${CMAKE_CURRENT_SOURCE_DIR}/README.md")

@@ -103,9 +103,9 @@ Every tagged release ships native packages built in CI (`.github/workflows/packa
 | rpm | `v4w4l-<version>-1.x86_64.rpm` | Fedora container |
 
 ```bash
-sudo pacman -U v4w4l-1.0.0rc3-1-x86_64.pkg.tar.zst   # Arch
-sudo apt install ./v4w4l_1.0.0rc3_amd64.deb          # Debian/Ubuntu
-sudo dnf install ./v4w4l-1.0.0rc3-1.x86_64.rpm       # Fedora
+sudo pacman -U v4w4l-1.0.0rc4-1-x86_64.pkg.tar.zst   # Arch
+sudo apt install ./v4w4l_1.0.0~rc4_amd64.deb          # Debian/Ubuntu
+sudo dnf install ./v4w4l-1.0.0rc4-1.x86_64.rpm       # Fedora
 systemctl --user daemon-reload && systemctl --user enable --now v4w.service
 ```
 

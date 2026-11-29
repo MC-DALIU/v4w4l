@@ -1,0 +1,999 @@
+{
+  "format": "v4w-vpf",
+  "magic": "ViPER4WindowsX",
+  "header_size": 18,
+  "base": {
+    "size": 368,
+    "fields": [
+      {
+        "name": "m_bEffectEnabled",
+        "offset": 0,
+        "type": "i32",
+        "size": 4
+      },
+      {
+        "name": "m_nEffectMode",
+        "offset": 4,
+        "type": "u32",
+        "size": 4
+      },
+      {
+        "name": "m_nFilterShortLen",
+        "offset": 8,
+        "type": "i32",
+        "size": 4
+      },
+      {
+        "name": "m_nFilterMediumLen",
+        "offset": 12,
+        "type": "i32",
+        "size": 4
+      },
+      {
+        "name": "m_nFilterLongLen",
+        "offset": 16,
+        "type": "i32",
+        "size": 4
+      },
+      {
+        "name": "m_rChannelPan",
+        "offset": 20,
+        "type": "f32",
+        "size": 4
+      },
+      {
+        "name": "m_bVirtApplied",
+        "offset": 24,
+        "type": "i32",
+        "size": 4
+      },
+      {
+        "name": "m_rpChannelAngle_00",
+        "offset": 28,
+        "type": "f32_array",
+        "size": 36,
+        "count": 9,
+        "element": "f32"
+      },
+      {
+        "name": "m_rpChannelAngle_01",
+        "offset": 64,
+        "type": "f32_array",
+        "size": 36,
+        "count": 9,
+        "element": "f32"
+      },
+      {
+        "name": "m_rpChannelAngle_02",
+        "offset": 100,
+        "type": "f32_array",
+        "size": 36,
+        "count": 9,
+        "element": "f32"
+      },
+      {
+        "name": "m_rpChannelAngle_03",
+        "offset": 136,
+        "type": "f32_array",
+        "size": 36,
+        "count": 9,
+        "element": "f32"
+      },
+      {
+        "name": "m_rpChannelAngle_04",
+        "offset": 172,
+        "type": "f32_array",
+        "size": 36,
+        "count": 9,
+        "element": "f32"
+      },
+      {
+        "name": "m_rpChannelAngle_05",
+        "offset": 208,
+        "type": "f32_array",
+        "size": 36,
+        "count": 9,
+        "element": "f32"
+      },
+      {
+        "name": "m_rpChannelAngle_06",
+        "offset": 244,
+        "type": "f32_array",
+        "size": 36,
+        "count": 9,
+        "element": "f32"
+      },
+      {
+        "name": "m_rpChannelAngle_07",
+        "offset": 280,
+        "type": "f32_array",
+        "size": 36,
+        "count": 9,
+        "element": "f32"
+      },
+      {
+        "name": "m_rpChannelAngle_08",
+        "offset": 316,
+        "type": "f32_array",
+        "size": 36,
+        "count": 9,
+        "element": "f32"
+      },
+      {
+        "name": "m_bEnvRealizeEnabled",
+        "offset": 352,
+        "type": "i32",
+        "size": 4
+      },
+      {
+        "name": "m_bEnvRealizePreprocess",
+        "offset": 356,
+        "type": "i32",
+        "size": 4
+      },
+      {
+        "name": "m_nEnvRealizePreset",
+        "offset": 360,
+        "type": "i32",
+        "size": 4
+      },
+      {
+        "name": "m_rEnvRealizeDrySignal",
+        "offset": 364,
+        "type": "f32",
+        "size": 4
+      }
+    ]
+  },
+  "local_preset": {
+    "size": 2666,
+    "layout": [
+      "base",
+      "music",
+      "movie",
+      "freestyle"
+    ]
+  },
+  "modes": {
+    "music": {
+      "id": 1,
+      "payload_size": 740,
+      "header_flags": [
+        0,
+        1,
+        0,
+        0
+      ],
+      "fields": [
+        {
+          "name": "m_rPreVolume",
+          "offset": 0,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_bConvolverEnabled",
+          "offset": 4,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rConvolverIRGain",
+          "offset": 8,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_szConvolverIR",
+          "offset": 12,
+          "type": "wchar_array",
+          "size": 520,
+          "count": 260,
+          "element": "wchar"
+        },
+        {
+          "name": "m_bViPERBassEnabled",
+          "offset": 532,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_nViPERBassSpkSize",
+          "offset": 536,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rViPERBassFactor",
+          "offset": 540,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_bViPERClarityEnabled",
+          "offset": 544,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_nViPERClarityMode",
+          "offset": 548,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rViPERClarityFactor",
+          "offset": 552,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_bSurroundEnabled",
+          "offset": 556,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_nVHERoomSize",
+          "offset": 560,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_bReverbEnabled",
+          "offset": 564,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbSize",
+          "offset": 568,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbPredelay",
+          "offset": 572,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbDamping",
+          "offset": 576,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbDensity",
+          "offset": 580,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbBandwidth",
+          "offset": 584,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbDecay",
+          "offset": 588,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbEarlyMix",
+          "offset": 592,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbMix",
+          "offset": 596,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbGain",
+          "offset": 600,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_bEqualizerEnabled",
+          "offset": 604,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rpEqualizerBands",
+          "offset": 608,
+          "type": "f32_array",
+          "size": 72,
+          "count": 18,
+          "element": "f32"
+        },
+        {
+          "name": "m_bCompressorEnabled",
+          "offset": 680,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_bCompAutoKnee",
+          "offset": 684,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_bCompAutoGain",
+          "offset": 688,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_bCompAutoAttack",
+          "offset": 692,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_bCompAutoRelease",
+          "offset": 696,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompThreshold",
+          "offset": 700,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompRatio",
+          "offset": 704,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompKneeWidth",
+          "offset": 708,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompGain",
+          "offset": 712,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompAttack",
+          "offset": 716,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompRelease",
+          "offset": 720,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_bCureEnabled",
+          "offset": 724,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_uiCureLevel",
+          "offset": 728,
+          "type": "u32",
+          "size": 4
+        },
+        {
+          "name": "m_bTubeEnabled",
+          "offset": 732,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rPostVolume",
+          "offset": 736,
+          "type": "f32",
+          "size": 4
+        }
+      ]
+    },
+    "movie": {
+      "id": 2,
+      "payload_size": 744,
+      "header_flags": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "fields": [
+        {
+          "name": "m_rPreVolume",
+          "offset": 0,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_bConvolverEnabled",
+          "offset": 4,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rConvolverIRGain",
+          "offset": 8,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_szConvolverIR",
+          "offset": 12,
+          "type": "wchar_array",
+          "size": 520,
+          "count": 260,
+          "element": "wchar"
+        },
+        {
+          "name": "m_bViPERBassEnabled",
+          "offset": 532,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_nViPERBassSpkSize",
+          "offset": 536,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rViPERBassFactor",
+          "offset": 540,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_bViPERClarityEnabled",
+          "offset": 544,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rViPERClarityFactor",
+          "offset": 548,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_bSurroundEnabled",
+          "offset": 552,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_r3DSurroundStereo",
+          "offset": 556,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_r3DSurroundImage",
+          "offset": 560,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_bReverbEnabled",
+          "offset": 564,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbSize",
+          "offset": 568,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbPredelay",
+          "offset": 572,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbDamping",
+          "offset": 576,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbDensity",
+          "offset": 580,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbBandwidth",
+          "offset": 584,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbDecay",
+          "offset": 588,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbEarlyMix",
+          "offset": 592,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbMix",
+          "offset": 596,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbGain",
+          "offset": 600,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_bEqualizerEnabled",
+          "offset": 604,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rpEqualizerBands",
+          "offset": 608,
+          "type": "f32_array",
+          "size": 72,
+          "count": 18,
+          "element": "f32"
+        },
+        {
+          "name": "m_bCompressorEnabled",
+          "offset": 680,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_bCompAutoKnee",
+          "offset": 684,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_bCompAutoGain",
+          "offset": 688,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_bCompAutoAttack",
+          "offset": 692,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_bCompAutoRelease",
+          "offset": 696,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompThreshold",
+          "offset": 700,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompRatio",
+          "offset": 704,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompKneeWidth",
+          "offset": 708,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompGain",
+          "offset": 712,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompAttack",
+          "offset": 716,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompRelease",
+          "offset": 720,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_bSmartVolumeEnabled",
+          "offset": 724,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rSVRatio",
+          "offset": 728,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rSVVolume",
+          "offset": 732,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rSVMaxGain",
+          "offset": 736,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rPostVolume",
+          "offset": 740,
+          "type": "f32",
+          "size": 4
+        }
+      ]
+    },
+    "freestyle": {
+      "id": 3,
+      "payload_size": 796,
+      "header_flags": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "fields": [
+        {
+          "name": "m_rPreVolume",
+          "offset": 0,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_bConvolverEnabled",
+          "offset": 4,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rConvolverIRGain",
+          "offset": 8,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_szConvolverIR",
+          "offset": 12,
+          "type": "wchar_array",
+          "size": 520,
+          "count": 260,
+          "element": "wchar"
+        },
+        {
+          "name": "m_bViPERBassEnabled",
+          "offset": 532,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_nViPERBassMode",
+          "offset": 536,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_nViPERBassSpkSize",
+          "offset": 540,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rViPERBassFactor",
+          "offset": 544,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_bViPERClarityEnabled",
+          "offset": 548,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_nViPERClarityMode",
+          "offset": 552,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rViPERClarityFactor",
+          "offset": 556,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_b3DSurroundEnabled",
+          "offset": 560,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_bVHESurroundEnabled",
+          "offset": 564,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_r3DSurroundStereo",
+          "offset": 568,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_r3DSurroundImage",
+          "offset": 572,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_nVHERoomSize",
+          "offset": 576,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_bReverbEnabled",
+          "offset": 580,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbSize",
+          "offset": 584,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbPredelay",
+          "offset": 588,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbDamping",
+          "offset": 592,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbDensity",
+          "offset": 596,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbBandwidth",
+          "offset": 600,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbDecay",
+          "offset": 604,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbEarlyMix",
+          "offset": 608,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbMix",
+          "offset": 612,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rReverbGain",
+          "offset": 616,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_bEqualizerEnabled",
+          "offset": 620,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rpEqualizerBands",
+          "offset": 624,
+          "type": "f32_array",
+          "size": 72,
+          "count": 18,
+          "element": "f32"
+        },
+        {
+          "name": "m_bCompressorEnabled",
+          "offset": 696,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_bCompAutoKnee",
+          "offset": 700,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_bCompAutoGain",
+          "offset": 704,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_bCompAutoAttack",
+          "offset": 708,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_bCompAutoRelease",
+          "offset": 712,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_bCompAutoMetaNoClipping",
+          "offset": 716,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompThreshold",
+          "offset": 720,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompRatio",
+          "offset": 724,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompKneeWidth",
+          "offset": 728,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompGain",
+          "offset": 732,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompAttack",
+          "offset": 736,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompRelease",
+          "offset": 740,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompMetaKneeMult",
+          "offset": 744,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompMetaMaxAttack",
+          "offset": 748,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompMetaMaxRelease",
+          "offset": 752,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompMetaCrest",
+          "offset": 756,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rCompMetaAdapt",
+          "offset": 760,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_bSmartVolumeEnabled",
+          "offset": 764,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rSVRatio",
+          "offset": 768,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rSVVolume",
+          "offset": 772,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_rSVMaxGain",
+          "offset": 776,
+          "type": "f32",
+          "size": 4
+        },
+        {
+          "name": "m_bCureEnabled",
+          "offset": 780,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_uiCureLevel",
+          "offset": 784,
+          "type": "u32",
+          "size": 4
+        },
+        {
+          "name": "m_bTubeEnabled",
+          "offset": 788,
+          "type": "i32",
+          "size": 4
+        },
+        {
+          "name": "m_rPostVolume",
+          "offset": 792,
+          "type": "f32",
+          "size": 4
+        }
+      ]
+    }
+  }
+}

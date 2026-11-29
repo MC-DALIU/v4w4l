@@ -1,6 +1,6 @@
 # Maintainer: MC-DALIU <2263157943@qq.com>
 pkgname=v4w4l-git
-pkgver=1.0.0rc3
+pkgver=1.0.0rc4
 pkgrel=1
 pkgdesc="ViPER4Windows-style playback DSP for PipeWire (v4wd daemon + Qt6 control panel)"
 arch=('x86_64')
@@ -9,6 +9,7 @@ license=('GPL-3.0-only')
 depends=('pipewire' 'qt6-base' 'fftw' 'libsndfile' 'nlohmann-json')
 makedepends=('cmake' 'ninja' 'git')
 optdepends=('wireplumber: recommended session manager')
+options=('!debug' 'strip')
 provides=('v4w4l')
 conflicts=('v4w4l')
 install="$pkgname.install"

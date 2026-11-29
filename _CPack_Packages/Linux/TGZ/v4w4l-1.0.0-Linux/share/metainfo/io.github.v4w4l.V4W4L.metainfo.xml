@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.v4w4l.V4W4L</id>
+  <name>V4W4L</name>
+  <summary>ViPER4Windows-style DSP for PipeWire</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="io.github.v4w4l">
+    <name>V4W4L contributors</name>
+  </developer>
+  <description>
+    <p>A native Linux/PipeWire implementation of the ViPER4Windows 1.0.5.4
+    effects: 18-band EQ, convolver, bass, clarity, 3D, VHE, reverb,
+    compressor, smart volume, Cure+ and Tube.</p>
+  </description>
+  <url type="homepage">https://github.com/MC-DALIU/v4w4l</url>
+  <launchable type="desktop-id">io.github.v4w4l.V4W4L.desktop</launchable>
+  <provides><binary>v4w-gui</binary></provides>
+  <categories><category>AudioVideo</category><category>Audio</category></categories>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="1.0.0-rc2" date="2026-11-21"/></releases>
+</component>
