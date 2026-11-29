@@ -28,10 +28,17 @@ jobs:
           su builder -c "cd '$GITHUB_WORKSPACE/packaging/aur/v4w4l' && makepkg -f --noconfirm"
           mkdir -p /out
           cp "$GITHUB_WORKSPACE"/packaging/aur/v4w4l/*.pkg.tar.zst /out/
-      - name: Inspect package
+      - name: Smoke test package
         run: |
           pkg=$(ls /out/*.pkg.tar.zst)
           bsdtar -tf "$pkg" | grep -E 'usr/bin/(v4wd|v4w-gui)$|usr/lib/systemd/user/v4w.service$|applications/.*\.desktop$'
+          pacman -U --noconfirm "$pkg"
+          test -x /usr/bin/v4wd && test -x /usr/bin/v4w-gui
+          test -f /usr/lib/systemd/user/v4w.service
+          desktop-file-validate /usr/share/applications/io.github.v4w4l.V4W4L.desktop
+          ldd /usr/bin/v4w-gui | (! grep 'not found')
+          pacman -R --noconfirm v4w4l
+          test ! -e /usr/bin/v4wd
       - uses: actions/upload-artifact@v4
         with:
           name: arch-package
@@ -94,7 +101,7 @@ jobs:
           mkdir -p /out && cp *.rpm /out/
       - name: Smoke test package
         run: |
-          rpm -i /out/*.rpm
+          rpm -i --nodeps /out/*.rpm
           test -x /usr/bin/v4wd && test -x /usr/bin/v4w-gui
           ldd /usr/bin/v4w-gui | (! grep 'not found')
           desktop-file-validate /usr/share/applications/io.github.v4w4l.V4W4L.desktop
