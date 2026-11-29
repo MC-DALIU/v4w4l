@@ -40,9 +40,10 @@ jobs:
       - name: Inspect package payload
         run: |
           pkg=$(ls /out/*.pkg.tar.zst)
-          bsdtar -tf "$pkg" | grep -E 'usr/bin/(v4wd|v4w-gui)$'
-          bsdtar -tf "$pkg" | grep -E 'usr/lib/systemd/user/v4w.service$'
-          bsdtar -tf "$pkg" | grep -E 'applications/.*\.desktop$'
+          tar --zstd -tf "$pkg" > /tmp/payload.txt
+          grep -E 'usr/bin/(v4wd|v4w-gui)$' /tmp/payload.txt
+          grep -E 'usr/lib/systemd/user/v4w.service$' /tmp/payload.txt
+          grep -E 'applications/.*\.desktop$' /tmp/payload.txt
       - name: Install package
         run: pacman -U --noconfirm /out/*.pkg.tar.zst
       - name: Verify installed files
