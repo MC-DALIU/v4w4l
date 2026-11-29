@@ -102,10 +102,10 @@ tarball (`packaging/make-source-archive.sh`). It is not published on Flathub.
 
 ## Using it
 
-- **Presets**: the preset page is a library of files and folders *you* add. Double-click
-  an entry to load it, right-click-free “从库中移除” hides one entry without dropping the
-  folder. Saving overwrites the file the current sound came from; “另存为…”
-  (Save As) is a separate button.
+- **Presets**: the preset page is a library of files and folders *you* add (Add →
+  file/folder). Double-click an entry to load it; “从库中移除” (remove from library)
+  hides just that entry instead of dropping the whole folder. Saving overwrites the
+  file the current sound came from, and “另存为…” (Save As) is a separate button.
 - **Formats**: JSON (`v4w4l-preset` v1/v2) and ViPER `.vpf` import/export. EQ-only
   presets (`v4w4l-eq-preset`) carry the 18 gains and nothing else. See
   [`docs/JSON-FORMAT.md`](docs/JSON-FORMAT.md).
