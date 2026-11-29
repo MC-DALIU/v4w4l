@@ -17,7 +17,8 @@ jobs:
       - name: Install build tools
         run: |
           pacman -Syu --noconfirm --needed base-devel git cmake ninja \
-            qt6-base fftw libsndfile nlohmann-json pipewire
+            qt6-base fftw libsndfile nlohmann-json pipewire \
+            fontconfig ttf-dejavu
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -28,7 +29,7 @@ jobs:
           chown -R builder:builder /tmp/src
           if ! su builder -c "cd /tmp/src/packaging/aur/v4w4l && makepkg -f --noconfirm" > /tmp/build.log 2>&1; then
             echo "::error::makepkg failed - last lines follow"
-            grep -aE "error|错误|failed|Error" /tmp/build.log | tail -5 | while IFS= read -r line; do
+            grep -aE "error|错误|failed|Error|FAIL!|Loc:" /tmp/build.log | tail -8 | while IFS= read -r line; do
               echo "::error::${line//\%/%25}"
             done
             tail -25 /tmp/build.log
