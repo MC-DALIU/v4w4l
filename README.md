@@ -1,5 +1,7 @@
 # V4W4L — ViPER4Windows-style DSP for PipeWire
 
+**English** | [简体中文](README.zh-CN.md)
+
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
 A native Linux reimplementation of the **playback-side DSP** of ViPER4Windows 1.0.5.4,
@@ -153,32 +155,4 @@ Licensed under **GPL-3.0-only** — see [LICENSE](LICENSE).
 
 ---
 
-# V4W4L — Linux 上的 ViPER4Windows 音效（中文）
-
-把 **ViPER4Windows 1.0.5.4** 的播放端音效重写为 Linux/PipeWire 原生实现：
-`v4wd` 是一个 PipeWire filter 守护进程，`v4w-gui` 是 Qt6 控制台，两者通过
-`$XDG_RUNTIME_DIR/v4w.sock` 上的 JSON 协议通信。仅 2 声道，兼容 `.vpf` 与 `.irs`，
-GPL-3.0-only。
-
-**当前版本 1.0.0-rc2**：11 类效果、七页控制界面 + 关于页、始终在线的真峰值安全限幅
-（4 ms 前瞻，默认上限 −1 dBFS，可关闭）、预设库与保存/另存为、`.vpf` 导入导出。
-
-### 安装（Arch）
-
-```bash
-# 从源码构建
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
-cmake --build build && ctest --test-dir build
-sudo cmake --install build
-systemctl --user daemon-reload && systemctl --user enable --now v4w.service
-v4w-gui
-```
-
-卸载（保留 `~/.config/v4w` 中的设置）见上一节。
-
-### 说明
-
-- DSP 是**行为近似**实现，没有与原版做 ABX 或逐样本校准，不宣称完全复刻。
-- 仓库不包含任何原版二进制、IRS、预设或语言文件；程序也不读取、不内嵌原版 EQ 数值。
-- 安全限幅是本项目新增的保护级；关闭后输出可能越过满刻度并在设备端削波。
-- 界面目前只有简体中文，只有 2 声道。
+[简体中文说明（完整版）](README.zh-CN.md)：安装、使用、构建测试、限制与法律说明的完整中文翻译。
