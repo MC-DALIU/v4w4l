@@ -8,7 +8,7 @@ A native Linux reimplementation of the **playback-side DSP** of ViPER4Windows 1.
 running as a PipeWire filter with a Qt6 control panel. 2-channel only, `.vpf` and
 `.irs` compatible, GPL-3.0-only.
 
-Current release: **1.0.0-rc2**.
+Current release: **1.0.0-rc4** — see [Releases](https://github.com/MC-DALIU/v4w4l/releases).
 
 ![V4W4L control panel, equalizer page](docs/assets/app-eq-light.png)
 

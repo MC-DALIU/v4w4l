@@ -9,7 +9,7 @@
 `$XDG_RUNTIME_DIR/v4w.sock` 上的本地 JSON 协议通信。仅 2 声道，兼容 `.vpf` 与 `.irs`，
 许可为 GPL-3.0-only。
 
-当前版本：**1.0.0-rc2**。
+当前版本：**1.0.0-rc4** — 见 [Releases](https://github.com/MC-DALIU/v4w4l/releases)。
 
 ![V4W4L 控制台，均衡器页](docs/assets/app-eq-light.png)
 
