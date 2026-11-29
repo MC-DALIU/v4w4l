@@ -122,7 +122,9 @@ endif()
 configure_file(packaging/v4w.service.in ${CMAKE_CURRENT_BINARY_DIR}/v4w.service @ONLY)
 
 install(TARGETS v4wd v4w-gui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/v4w.service DESTINATION ${CMAKE_INSTALL_LIBDIR}/systemd/user)
+# systemd only searches <prefix>/lib/systemd/user, so do not use the
+# distro libdir here (Fedora would produce lib64/systemd/user).
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/v4w.service DESTINATION lib/systemd/user)
 install(FILES packaging/io.github.v4w4l.V4W4L.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES packaging/v4w4l.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps RENAME io.github.v4w4l.V4W4L.svg)
 install(FILES packaging/io.github.v4w4l.V4W4L.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)

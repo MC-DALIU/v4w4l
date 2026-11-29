@@ -104,13 +104,14 @@ Every tagged release ships native packages built in CI (`.github/workflows/packa
 
 ```bash
 sudo pacman -U v4w4l-1.0.0rc4-1-x86_64.pkg.tar.zst   # Arch
-sudo apt install ./v4w4l_1.0.0~rc4_amd64.deb          # Debian/Ubuntu
+sudo apt install ./v4w4l_1.0.0.rc4_amd64.deb          # Debian/Ubuntu
 sudo dnf install ./v4w4l-1.0.0rc4-1.x86_64.rpm       # Fedora
 systemctl --user daemon-reload && systemctl --user enable --now v4w.service
 ```
 
-The packages install the same files as `cmake --install`; removing them leaves your
-settings in `~/.config/v4w` untouched. The pacman recipe lives in
+The deb is built on Ubuntu 24.04 and its library dependencies follow that release;
+the rpm is built on current Fedora. The packages install the same files as
+`cmake --install`, and removing them leaves your settings in `~/.config/v4w` untouched. The pacman recipe lives in
 [`packaging/aur/`](packaging/aur/) and the deb/rpm metadata in the CPack block of
 `CMakeLists.txt`.
 

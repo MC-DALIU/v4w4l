@@ -84,6 +84,7 @@ jobs:
         run: |
           test -x /usr/bin/v4wd
           test -x /usr/bin/v4w-gui
+          test -f /usr/lib/systemd/user/v4w.service
       - name: Validate desktop entry
         run: desktop-file-validate /usr/share/applications/io.github.v4w4l.V4W4L.desktop
       - name: Check runtime libraries
@@ -124,6 +125,7 @@ jobs:
         run: |
           test -x /usr/bin/v4wd
           test -x /usr/bin/v4w-gui
+          test -f /usr/lib/systemd/user/v4w.service
       - name: Validate desktop entry
         run: desktop-file-validate /usr/share/applications/io.github.v4w4l.V4W4L.desktop
       - name: Check runtime libraries
