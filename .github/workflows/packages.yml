@@ -24,10 +24,11 @@ jobs:
       - name: Build package
         run: |
           useradd -m builder
-          chown -R builder:builder "$GITHUB_WORKSPACE"
-          su builder -c "cd '$GITHUB_WORKSPACE/packaging/aur/v4w4l' && makepkg -f --noconfirm"
+          cp -a "$GITHUB_WORKSPACE" /tmp/src
+          chown -R builder:builder /tmp/src
+          su builder -c "cd /tmp/src/packaging/aur/v4w4l && makepkg -f --noconfirm"
           mkdir -p /out
-          cp "$GITHUB_WORKSPACE"/packaging/aur/v4w4l/*.pkg.tar.zst /out/
+          cp /tmp/src/packaging/aur/v4w4l/*.pkg.tar.zst /out/
       - name: Inspect package payload
         run: |
           pkg=$(ls /out/*.pkg.tar.zst)
@@ -115,7 +116,8 @@ jobs:
           cd build && cpack -G RPM
           mkdir -p /out && cp *.rpm /out/
       - name: Install package
-        run: rpm -i --nodeps /out/*.rpm
+        run: |
+          dnf install -y /out/*.rpm || rpm -i --nodeps --replacefiles --noscripts /out/*.rpm
       - name: Verify installed files
         run: |
           test -x /usr/bin/v4wd
@@ -126,7 +128,7 @@ jobs:
         run: ldd /usr/bin/v4w-gui | (! grep 'not found')
       - name: Remove package
         run: |
-          rpm -e v4w4l
+          dnf remove -y v4w4l || rpm -e --noscripts v4w4l
           test ! -e /usr/bin/v4wd
       - uses: actions/upload-artifact@v4
         with:
