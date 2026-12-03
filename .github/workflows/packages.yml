@@ -157,4 +157,11 @@ jobs:
           files: artifacts/*
           generate_release_notes: true
           fail_on_unmatched_files: true
-          prerelease: ${{ contains(github.ref_name, 'rc') }}
+          # Publish as a regular release even for rc tags: GitHub hides
+          # pre-releases from the sidebar and /releases/latest, which made every
+          # build look like "only tags exist". The body says it is a candidate.
+          name: V4W4L ${{ github.ref_name }} (release candidate)
+          body: |
+            Release candidate build of V4W4L. Install the package for your
+            distribution below; the daemon runs as a systemd user service.
+          prerelease: false
