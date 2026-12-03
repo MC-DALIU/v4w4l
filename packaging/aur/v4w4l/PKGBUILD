@@ -1,6 +1,6 @@
 # Maintainer: MC-DALIU <2263157943@qq.com>
 pkgname=v4w4l
-pkgver=1.0.0rc4
+pkgver=1.0.0rc5
 pkgrel=1
 pkgdesc="ViPER4Windows-style playback DSP for PipeWire (v4wd daemon + Qt6 control panel)"
 arch=('x86_64')
@@ -13,7 +13,7 @@ options=('!debug' 'strip')
 install="$pkgname.install"
 # A tag cannot contain the hash of its own archive, so compute it before uploading:
 #   curl -L https://github.com/MC-DALIU/v4w4l/archive/refs/tags/$_tag.tar.gz | sha256sum
-_tag=v1.0.0-rc4
+_tag=v1.0.0-rc5
 source=("$pkgname-${_tag#v}.tar.gz::https://github.com/MC-DALIU/v4w4l/archive/refs/tags/$_tag.tar.gz")
 sha256sums=('SKIP')
 

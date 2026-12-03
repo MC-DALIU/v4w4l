@@ -72,6 +72,8 @@ M<阶段>-<两位序号>-<英文短名>.md
 | M4-31 | 切换预设名称不更新、缺失 IR 不再整份失败 | done | 2026-11-22 | [M4-31-preset-identity-and-missing-ir.md](M4-31-preset-identity-and-missing-ir.md) |
 | M4-32 | 关于页（版本/许可/运行环境/诊断） | done | 2026-11-29 | [M4-32-about-page.md](M4-32-about-page.md) |
 | M4-33 | 换机安装验证（test machine，两种形态 + 卸载） | done | 2026-11-29 | [M4-33-hardware-install-validation.md](M4-33-hardware-install-validation.md) |
+| M4-34 | 原生安装包（pacman/deb/rpm）与 Release 自动化 | done | 2026-11-29 | [M4-34-native-packages.md](M4-34-native-packages.md) |
+| M4-35 | 系统托盘图标与登录自启动 | done | 2026-12-03 | [M4-35-tray-icon.md](M4-35-tray-icon.md) |
 
 > 新增里程碑时，复制 [`TEMPLATE.md`](TEMPLATE.md) 并更新上表。
 

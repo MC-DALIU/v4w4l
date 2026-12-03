@@ -39,5 +39,5 @@ modules:
       - -DCMAKE_BUILD_TYPE=Release
     sources:
       - type: archive
-        path: ../../dist/v4w4l-1.0.0-rc4.tar.gz
+        path: ../../dist/v4w4l-1.0.0-rc5.tar.gz
         sha256: REPLACE_WITH_TARBALL_SHA256

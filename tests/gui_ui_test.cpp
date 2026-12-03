@@ -288,6 +288,48 @@ private slots:
         respond(replacement);QTRY_VERIFY(window.ready_&&!window.restarting_);
         QVERIFY(window.restartStatus_->text().contains("后端已重启"));
     }
+    void trayAndAutostartPreferences() {
+        // Offscreen QPA has no system tray: the controls exist but stay
+        // disabled, and the window must still behave like a plain window.
+        MainWindow window(false);
+        QVERIFY(!window.trayAvailable());
+        auto *toTray=window.findChild<QCheckBox *>("closeToTray");
+        auto *autostart=window.findChild<QCheckBox *>("startAtLogin");
+        QVERIFY(toTray&&autostart);
+        QVERIFY(!toTray->isEnabled());
+        QVERIFY(!autostart->isEnabled());
+        // Closing to tray is on by default, but without a tray the pref must
+        // not swallow the close.
+        QVERIFY(window.closeToTray());
+
+        QTemporaryDir autostartDir;
+        QVERIFY(autostartDir.isValid());
+        qputenv("V4W_AUTOSTART_DIR",autostartDir.path().toUtf8());
+        const QString path=MainWindow::autostartFilePath();
+        QCOMPARE(path,autostartDir.path()+"/v4w-gui.desktop");
+        QVERIFY(!window.startAtLogin());
+        window.setStartAtLogin(true);
+        QVERIFY(QFileInfo::exists(path));
+        QVERIFY(window.startAtLogin());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly|QIODevice::Text));
+        const QString entry=QString::fromUtf8(file.readAll());
+        file.close();
+        QVERIFY(entry.contains("Type=Application"));
+        QVERIFY(entry.contains("--tray"));
+        QVERIFY(entry.contains("Icon=io.github.v4w4l.V4W4L"));
+        QVERIFY(entry.contains("X-GNOME-Autostart-enabled=true"));
+        window.setStartAtLogin(false);
+        QVERIFY(!QFileInfo::exists(path));
+        qunsetenv("V4W_AUTOSTART_DIR");
+
+        // The close-to-tray choice survives a restart.
+        window.setCloseToTray(false);
+        QCOMPARE(QSettings().value("ui/closeToTray").toBool(),false);
+        { MainWindow reopened(false); QVERIFY(!reopened.closeToTray()); }
+        window.setCloseToTray(true);
+        { MainWindow reopened(false); QVERIFY(reopened.closeToTray()); }
+    }
     void initialSyncGateAndPages() {
         MainWindow window(false);QVERIFY(!window.findChild<QCheckBox *>("bypass")->isEnabled());
         window.previewState(state());QVERIFY(window.findChild<QCheckBox *>("bypass")->isEnabled());

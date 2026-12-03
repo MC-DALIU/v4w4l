@@ -7,11 +7,19 @@ int main(int argc,char **argv) {
     QApplication app(argc,argv);
     QCoreApplication::setOrganizationName("v4w4l");
     QCoreApplication::setApplicationName("v4w4l");
+    const QStringList arguments=QCoreApplication::arguments();
+    // --tray: start in the system tray without showing the window. The login
+    // autostart entry uses it; --hidden is accepted as a synonym.
+    const bool startInTray=arguments.contains("--tray")||arguments.contains("--hidden");
     // Keep the native KDE style in charge of every control. Even font/padding
     // application stylesheets install QStyleSheetStyle, which can retain stale
     // per-widget palettes when the desktop changes its colour scheme at runtime.
     // Layout spacing and navigation row geometry are handled by native layouts
     // and NavigationDelegate; do not introduce a global stylesheet here.
     v4w::gui::WheelGuard wheelGuard;app.installEventFilter(&wheelGuard);
-    v4w::gui::MainWindow window;window.show();return app.exec();
+    v4w::gui::MainWindow window(true,nullptr,startInTray);
+    // With a tray icon the window may be hidden while the app keeps running.
+    app.setQuitOnLastWindowClosed(!window.trayAvailable());
+    if(!startInTray||!window.trayAvailable())window.show();
+    return app.exec();
 }

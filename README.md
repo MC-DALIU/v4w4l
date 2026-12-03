@@ -8,7 +8,7 @@ A native Linux reimplementation of the **playback-side DSP** of ViPER4Windows 1.
 running as a PipeWire filter with a Qt6 control panel. 2-channel only, `.vpf` and
 `.irs` compatible, GPL-3.0-only.
 
-Current release: **1.0.0-rc4** — see [Releases](https://github.com/MC-DALIU/v4w4l/releases).
+Current release: **1.0.0-rc5** — see [Releases](https://github.com/MC-DALIU/v4w4l/releases).
 
 ![V4W4L control panel, equalizer page](docs/assets/app-eq-light.png)
 
@@ -103,9 +103,9 @@ Every tagged release ships native packages built in CI (`.github/workflows/packa
 | rpm | `v4w4l-<version>-1.x86_64.rpm` | Fedora container |
 
 ```bash
-sudo pacman -U v4w4l-1.0.0rc4-1-x86_64.pkg.tar.zst   # Arch
-sudo apt install ./v4w4l_1.0.0.rc4_amd64.deb          # Debian/Ubuntu
-sudo dnf install ./v4w4l-1.0.0rc4-1.x86_64.rpm       # Fedora
+sudo pacman -U v4w4l-1.0.0rc5-1-x86_64.pkg.tar.zst   # Arch
+sudo apt install ./v4w4l_1.0.0.rc5_amd64.deb          # Debian/Ubuntu
+sudo dnf install ./v4w4l-1.0.0rc5-1.x86_64.rpm       # Fedora
 systemctl --user daemon-reload && systemctl --user enable --now v4w.service
 ```
 
@@ -130,6 +130,11 @@ the rpm is built on current Fedora. The packages install the same files as
   the output device, Quantum and safety-limiter settings alone.
 - **About page**: version, licence, live backend/target/engine state and a
   “copy diagnostics” button for bug reports.
+- **System tray**: closing the window hides it into the tray while audio keeps
+  running; the tray menu toggles global bypass, resets effects, opens the About
+  page and quits. `v4w-gui --tray` starts hidden (what the optional
+  “登录时自动启动” entry uses). Two settings-page toggles control both behaviours;
+  neither is stored in a preset.
 
 ## Build and test
 

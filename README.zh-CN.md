@@ -9,7 +9,7 @@
 `$XDG_RUNTIME_DIR/v4w.sock` 上的本地 JSON 协议通信。仅 2 声道，兼容 `.vpf` 与 `.irs`，
 许可为 GPL-3.0-only。
 
-当前版本：**1.0.0-rc4** — 见 [Releases](https://github.com/MC-DALIU/v4w4l/releases)。
+当前版本：**1.0.0-rc5** — 见 [Releases](https://github.com/MC-DALIU/v4w4l/releases)。
 
 ![V4W4L 控制台，均衡器页](docs/assets/app-eq-light.png)
 
@@ -108,9 +108,9 @@ sudo sh packaging/uninstall.sh build/install_manifest.txt
 | rpm | `v4w4l-<版本>-1.x86_64.rpm` | Fedora 容器 |
 
 ```bash
-sudo pacman -U v4w4l-1.0.0rc4-1-x86_64.pkg.tar.zst   # Arch
-sudo apt install ./v4w4l_1.0.0.rc4_amd64.deb          # Debian/Ubuntu
-sudo dnf install ./v4w4l-1.0.0rc4-1.x86_64.rpm       # Fedora
+sudo pacman -U v4w4l-1.0.0rc5-1-x86_64.pkg.tar.zst   # Arch
+sudo apt install ./v4w4l_1.0.0.rc5_amd64.deb          # Debian/Ubuntu
+sudo dnf install ./v4w4l-1.0.0rc5-1.x86_64.rpm       # Fedora
 systemctl --user daemon-reload && systemctl --user enable --now v4w.service
 ```
 
@@ -130,6 +130,9 @@ pacman 的 PKGBUILD 在 [`packaging/aur/`](packaging/aur/)，deb/rpm 的元数�
 - **重置**：预设 → 更多 → 「重置全部效果…」恢复所有效果参数，但保留输出设备、
   Quantum 与安全限幅设置。
 - **关于页**：版本、许可、后端/设备/引擎的实时状态，以及「复制诊断信息」按钮，方便反馈问题。
+- **系统托盘**：关闭窗口会收进托盘，音频处理不中断；托盘菜单可以切换全局旁路、重置音效、
+  打开关于页和退出。`v4w-gui --tray` 表示启动后直接收在托盘里（「登录时自动启动」用的就是它）。
+  设置页的两个开关控制这两件事，都不会写进预设。
 
 ## 构建与测试
 

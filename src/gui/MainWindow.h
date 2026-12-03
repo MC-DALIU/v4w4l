@@ -18,6 +18,9 @@ class QFormLayout;
 class QComboBox;
 class QLineEdit;
 class QListWidgetItem;
+class QSystemTrayIcon;
+class QAction;
+class QCloseEvent;
 class QResizeEvent;
 class QPushButton;
 class QProgressBar;
@@ -28,7 +31,15 @@ class EqEditor;
 class StereoMeter;
 class MainWindow : public QMainWindow {
 public:
-    explicit MainWindow(bool connectDaemon = true, QWidget *parent = nullptr);
+    explicit MainWindow(bool connectDaemon = true, QWidget *parent = nullptr, bool startHidden = false);
+    bool trayAvailable() const { return tray_ != nullptr; }
+    // Login autostart entry (~/.config/autostart/v4w-gui.desktop). The
+    // V4W_AUTOSTART_DIR environment variable overrides the directory in tests.
+    static QString autostartFilePath();
+    bool startAtLogin() const;
+    void setStartAtLogin(bool enabled);
+    bool closeToTray() const { return closeToTray_; }
+    void setCloseToTray(bool enabled);
     void setPage(int page);
     void updateNavigationSpacer();
     // Read-only/offline injection for offscreen visual regression tests.
@@ -77,6 +88,9 @@ private:
     QWidget *audioSettings_ = nullptr, *quantumSettings_ = nullptr;
     QPushButton *restartButton_ = nullptr, *refreshButton_ = nullptr;
     QLabel *restartStatus_ = nullptr;
+    void setupTray();
+    void showFromTray();
+    void toggleWindowVisibility();
     void updateControlAvailability();
     void finishBackendRestart(const QString &message);
     QTimer restartTimer_;
@@ -88,6 +102,7 @@ private:
     double meterSampleRate_=0;
     bool meterTelemetrySeen_=false;
 protected:
+    void closeEvent(QCloseEvent *event) override;
     bool event(QEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -114,5 +129,8 @@ private:
     QString presetPath_;
     QString targetDesc_;
     bool applying_=false,modified_=false,ready_=false;
+    QSystemTrayIcon *tray_=nullptr;
+    QAction *trayBypass_=nullptr,*trayAutostart_=nullptr,*trayClose_=nullptr;
+    bool closeToTray_=true,quitting_=false;
 };
 }

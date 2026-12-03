@@ -5,7 +5,9 @@
 #include "ParameterControl.h"
 #include "NavigationDelegate.h"
 #include "StereoMeter.h"
+#include <QAction>
 #include <QApplication>
+#include <QCloseEvent>
 #include <QEvent>
 #include <QCheckBox>
 #include <QComboBox>
@@ -32,6 +34,8 @@
 #include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QStandardPaths>
+#include <QSystemTrayIcon>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <cmath>
@@ -56,9 +60,27 @@ protected:
         painter.drawRoundedRect(QRectF(viewport()->rect()).adjusted(inset,inset,-inset,-inset),4.0,4.0);
     }
 };
+// The tray/window icon: prefer the installed theme icon, fall back to a drawn
+// mark so a build-tree run is never blank in the tray.
+QIcon appIcon() {
+    QIcon icon=QIcon::fromTheme("io.github.v4w4l.V4W4L");
+    if(!icon.isNull()) return icon;
+    QPixmap pix(64,64);pix.fill(Qt::transparent);
+    QPainter p(&pix);p.setRenderHint(QPainter::Antialiasing,true);
+    p.setPen(Qt::NoPen);p.setBrush(QColor("#2bb3a3"));
+    p.drawRoundedRect(QRectF(2,2,60,60),14,14);
+    QFont font=QApplication::font();font.setBold(true);font.setPixelSize(38);p.setFont(font);
+    p.setPen(QColor("#0e2b28"));p.drawText(pix.rect(),Qt::AlignCenter,"W");
+    return QIcon(pix);
+}
+// Quoted for a .desktop Exec key (spaces in a build-tree path still work).
+QString execQuoted(const QString &program) {
+    QString escaped=program;escaped.replace("\\","\\\\").replace("\"","\\\"");
+    return "\""+escaped+"\"";
+}
 }  // namespace
 namespace v4w::gui {
-MainWindow::MainWindow(bool connectDaemon,QWidget *parent):QMainWindow(parent),client_(this) {
+MainWindow::MainWindow(bool connectDaemon,QWidget *parent,bool startHidden):QMainWindow(parent),client_(this) {
     setWindowTitle("V4W4L · 音频控制台");
     setMinimumSize(900,600);
     QSize initialSize(1100,760);
@@ -155,7 +177,12 @@ MainWindow::MainWindow(bool connectDaemon,QWidget *parent):QMainWindow(parent),c
     meterClient_.onUnavailable=[this]{inputMeter_->setAvailable(false);outputMeter_->setAvailable(false);};
     meterAnimation_.setInterval(33);
     connect(&meterAnimation_,&QTimer::timeout,this,[this]{updateMeters();});
+    // Restore the window prefs that only make sense with a tray icon.
+    const QSettings uiSettings;
+    closeToTray_=uiSettings.value("ui/closeToTray",true).toBool();
     meterClock_.start();meterAnimation_.start();
+    setupTray();
+    if(startHidden) hide();
     if(connectDaemon) {
         QString runtime=qEnvironmentVariable("XDG_RUNTIME_DIR");if(runtime.isEmpty())runtime="/tmp";
         client_.start(runtime+"/v4w.sock");
@@ -188,6 +215,121 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
         updateNavigationSpacer();
     return QMainWindow::eventFilter(watched,event);
 }
+QString MainWindow::autostartFilePath() {
+    QString dir=qEnvironmentVariable("V4W_AUTOSTART_DIR");
+    if(dir.isEmpty()) dir=QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)+"/autostart";
+    return dir+"/v4w-gui.desktop";
+}
+
+bool MainWindow::startAtLogin() const {
+    return QFileInfo::exists(autostartFilePath());
+}
+
+void MainWindow::setStartAtLogin(bool enabled) {
+    const QString path=autostartFilePath();
+    if(!enabled) { QFile::remove(path); return; }
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile file(path);
+    if(!file.open(QIODevice::WriteOnly|QIODevice::Truncate|QIODevice::Text)) {
+        report("无法写入自启动项："+path);
+        return;
+    }
+    // --tray starts the control panel hidden, so logging in does not pop a
+    // window over whatever the user is doing.
+    const QString entry=QString(
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=V4W4L Control Panel\n"
+        "Comment=Start the V4W4L control panel in the system tray\n"
+        "Exec=%1 --tray\n"
+        "Icon=io.github.v4w4l.V4W4L\n"
+        "Terminal=false\n"
+        "X-GNOME-Autostart-enabled=true\n")
+        .arg(execQuoted(QCoreApplication::applicationFilePath()));
+    file.write(entry.toUtf8());
+    file.close();
+    if(!QFileInfo(path).isFile()) report("自启动项创建失败："+path);
+}
+
+void MainWindow::setupTray() {
+    if(!QSystemTrayIcon::isSystemTrayAvailable()) return;
+    setWindowIcon(appIcon());
+    tray_=new QSystemTrayIcon(appIcon(),this);
+    tray_->setToolTip("V4W4L · 音频控制台");
+    auto *menu=new QMenu(this);
+    auto *showAction=menu->addAction("显示控制台");
+    connect(showAction,&QAction::triggered,this,&MainWindow::toggleWindowVisibility);
+    menu->addSeparator();
+    trayBypass_=menu->addAction("全局旁路");
+    trayBypass_->setCheckable(true);
+    connect(trayBypass_,&QAction::triggered,this,[this](bool checked){bypass_->setChecked(checked);});
+    auto *reset=menu->addAction("重置全部音效…");
+    connect(reset,&QAction::triggered,this,[this]{showFromTray();resetAllEffects(true);});
+    auto *about=menu->addAction("关于 V4W4L");
+    connect(about,&QAction::triggered,this,[this]{showFromTray();setPage(AboutPage);});
+    menu->addSeparator();
+    trayAutostart_=menu->addAction("登录时自动启动");
+    trayAutostart_->setCheckable(true);
+    trayAutostart_->setChecked(startAtLogin());
+    connect(trayAutostart_,&QAction::toggled,this,[this](bool checked){setStartAtLogin(checked);});
+    trayClose_=menu->addAction("关闭窗口时留在托盘");
+    trayClose_->setCheckable(true);
+    trayClose_->setChecked(closeToTray_);
+    connect(trayClose_,&QAction::toggled,this,[this](bool checked){
+        if(closeToTray_==checked)return;
+        closeToTray_=checked;
+        QSettings().setValue("ui/closeToTray",checked);
+    });
+    menu->addSeparator();
+    auto *quit=menu->addAction("退出");
+    connect(quit,&QAction::triggered,this,[this]{quitting_=true;qApp->quit();});
+    tray_->setContextMenu(menu);
+    connect(tray_,&QSystemTrayIcon::activated,this,[this](QSystemTrayIcon::ActivationReason reason){
+        if(reason==QSystemTrayIcon::Trigger||reason==QSystemTrayIcon::DoubleClick) toggleWindowVisibility();
+    });
+    // Keep the menu's bypass state in sync with the header checkbox.
+    connect(bypass_,&QCheckBox::toggled,this,[this](bool checked){
+        if(!trayBypass_||trayBypass_->isChecked()==checked)return;
+        QSignalBlocker block(trayBypass_);trayBypass_->setChecked(checked);
+    });
+    tray_->show();
+}
+
+void MainWindow::setCloseToTray(bool enabled) {
+    if(closeToTray_==enabled)return;
+    closeToTray_=enabled;
+    QSettings().setValue("ui/closeToTray",enabled);
+    if(trayClose_) { QSignalBlocker block(trayClose_); trayClose_->setChecked(enabled); }
+}
+
+void MainWindow::showFromTray() {
+    if(isMinimized()) showNormal(); else show();
+    raise();
+    activateWindow();
+}
+
+void MainWindow::toggleWindowVisibility() {
+    if(isVisible()&&!isMinimized()) hide(); else showFromTray();
+}
+
+void MainWindow::closeEvent(QCloseEvent *event) {
+    if(tray_&&closeToTray_&&!quitting_) {
+        // The daemon keeps processing; the window is just a control surface.
+        hide();
+        event->ignore();
+        if(!QSettings().value("ui/trayHintShown",false).toBool()) {
+            QSettings().setValue("ui/trayHintShown",true);
+            tray_->showMessage("V4W4L 仍在运行","控制台已收起到托盘，音乐处理没有中断。右键托盘图标可以退出。",
+                               QSystemTrayIcon::Information,4000);
+        }
+        return;
+    }
+    QMainWindow::closeEvent(event);
+    // The tray keeps the event loop alive after the last window is gone, so an
+    // explicit quit is what makes "close the window" mean "exit" again.
+    if(tray_&&!quitting_) QTimer::singleShot(0,qApp,&QCoreApplication::quit);
+}
+
 void MainWindow::setPage(int page){
     const int row=navigation_->row(navSpacer_);
     const int target=(page==AboutPage&&row>=0)?row+1:(page==AboutPage?navigation_->count()-1:page);

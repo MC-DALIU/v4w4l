@@ -18,5 +18,16 @@
   <provides><binary>v4w-gui</binary></provides>
   <categories><category>AudioVideo</category><category>Audio</category></categories>
   <content_rating type="oars-1.1"/>
-  <releases><release version="1.0.0-rc2" date="2026-11-21"/></releases>
+  <releases>
+    <release version="1.0.0-rc5" date="2026-12-03">
+      <description>
+        <p>System tray icon: the window can close to the tray while audio keeps processing, with quick access to bypass, reset and quit. Optional start-at-login entry.</p>
+      </description>
+    </release>
+    <release version="1.0.0-rc4" date="2026-11-29">
+      <description>
+        <p>Native packages for pacman, deb and rpm.</p>
+      </description>
+    </release>
+  </releases>
 </component>

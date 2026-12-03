@@ -329,6 +329,26 @@ QWidget *MainWindow::makeSettingsPage() {
     restartStatus_->setTextFormat(Qt::PlainText);restartStatus_->setWordWrap(true);restartStatus_->hide();f->addRow(restartStatus_);
     connect(refreshButton_,&QPushButton::clicked,this,[this]{client_.refresh();});
     connect(restartButton_,&QPushButton::clicked,this,&MainWindow::restartBackend);
+    // Window/tray preferences are GUI-local: they never reach the daemon, so
+    // they are not part of any preset.
+    f=form(card(w,"窗口与托盘"));
+    auto *toTray=new QCheckBox("关闭窗口时收到托盘（音乐继续处理）");
+    toTray->setObjectName("closeToTray");
+    toTray->setChecked(closeToTray());
+    toTray->setEnabled(trayAvailable());
+    toTray->setToolTip(trayAvailable()?"取消勾选后，关闭窗口就等于退出控制台；v4wd 服务不受影响。"
+                                      :"当前桌面没有可用的系统托盘，关闭窗口会直接退出控制台。");
+    f->addRow(toTray);
+    connect(toTray,&QCheckBox::toggled,this,[this](bool on){setCloseToTray(on);});
+    auto *autostart=new QCheckBox("登录时自动启动（收在托盘里）");
+    autostart->setObjectName("startAtLogin");
+    autostart->setChecked(startAtLogin());
+    autostart->setEnabled(trayAvailable());
+    autostart->setToolTip("写入 "+autostartFilePath()+"，登录后以 --tray 启动，不弹窗。");
+    f->addRow(autostart);
+    connect(autostart,&QCheckBox::toggled,this,[this](bool on){setStartAtLogin(on);});
+    auto *uiNote=new QLabel("这两项只影响控制面板本身，不写进预设，也不改变已经加载的音效。");
+    uiNote->setWordWrap(true);f->addRow(uiNote);
     return w;
 }
 }
