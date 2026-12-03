@@ -9,7 +9,7 @@
 `$XDG_RUNTIME_DIR/v4w.sock` 上的本地 JSON 协议通信。仅 2 声道，兼容 `.vpf` 与 `.irs`，
 许可为 GPL-3.0-only。
 
-当前版本：**1.0.0-rc5** — 见 [Releases](https://github.com/MC-DALIU/v4w4l/releases)。
+当前版本：**1.0.0-rc6** — 见 [Releases](https://github.com/MC-DALIU/v4w4l/releases)。
 
 ![V4W4L 控制台，均衡器页](docs/assets/app-eq-light.png)
 
@@ -108,9 +108,9 @@ sudo sh packaging/uninstall.sh build/install_manifest.txt
 | rpm | `v4w4l-<版本>-1.x86_64.rpm` | Fedora 容器 |
 
 ```bash
-sudo pacman -U v4w4l-1.0.0rc5-1-x86_64.pkg.tar.zst   # Arch
-sudo apt install ./v4w4l_1.0.0.rc5_amd64.deb          # Debian/Ubuntu
-sudo dnf install ./v4w4l-1.0.0rc5-1.x86_64.rpm       # Fedora
+sudo pacman -U v4w4l-1.0.0rc6-1-x86_64.pkg.tar.zst   # Arch
+sudo apt install ./v4w4l_1.0.0.rc6_amd64.deb          # Debian/Ubuntu
+sudo dnf install ./v4w4l-1.0.0rc6-1.x86_64.rpm       # Fedora
 systemctl --user daemon-reload && systemctl --user enable --now v4w.service
 ```
 

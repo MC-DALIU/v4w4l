@@ -123,8 +123,10 @@ void DaemonClient::readReplies() {
             confirming_ = true;
             if (onStatus) onStatus("daemon 已确认，正在读取实际状态…");
         }
-        if (!ok && onWarning) onWarning(reply.value("error").toString("daemon 拒绝请求"));
-        if (ok && reply.contains("warning") && onWarning) onWarning(reply.value("warning").toString());
+        const QString warningCode=reply.value("warning_code").toString();
+        if (!ok && onWarning) onWarning(reply.value("error").toString("daemon 拒绝请求"),warningCode);
+        if (ok && reply.contains("warning") && onWarning)
+            onWarning(reply.value("warning").toString(),warningCode);
         if (callback) callback(ok, reply);
         if (onPending) onPending(pending());
         pump();

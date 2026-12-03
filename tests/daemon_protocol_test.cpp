@@ -144,6 +144,8 @@ int main() {
         const auto tolerant = client.request({{"cmd", "load_json"}, {"path", missing_ir_document}});
         require(tolerant.value("ok", false), "missing-IR preset should still load its effects");
         require(tolerant.contains("warning"), "missing-IR preset should warn");
+        require(tolerant.value("warning_code", "") == std::string("ir_missing"),
+                "missing-IR warning needs the ir_missing code so the GUI can localise it");
         const auto after_missing_ir = client.request({{"cmd", "get"}});
         require(!after_missing_ir.value("conv_enabled", true), "convolution left enabled without its IR");
         require(std::abs(after_missing_ir.value("pre", 1.0) - 0.2) < 1e-6, "effects were not applied when the IR was missing");

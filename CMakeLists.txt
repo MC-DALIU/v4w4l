@@ -4,11 +4,11 @@ project(v4w4l VERSION 1.0.0 LANGUAGES CXX)
 # Release tag shown in the About page and used for the package versions below.
 # A plain guard (not CACHE) so bumping it here always wins over a stale cache.
 if(NOT DEFINED V4W_RELEASE_TAG)
-    set(V4W_RELEASE_TAG "1.0.0-rc5")
+    set(V4W_RELEASE_TAG "1.0.0-rc6")
 endif()
 # Ecosystem-specific spellings of the same pre-release version.
-string(REPLACE "-" "" V4W_PKG_VERSION_ALNUM "${V4W_RELEASE_TAG}")   # 1.0.0rc5 (pacman/rpm)
-string(REPLACE "-" "~" V4W_PKG_VERSION_DEB "${V4W_RELEASE_TAG}")    # 1.0.0~rc5 (deb)
+string(REPLACE "-" "" V4W_PKG_VERSION_ALNUM "${V4W_RELEASE_TAG}")   # 1.0.0rc6 (pacman/rpm)
+string(REPLACE "-" "~" V4W_PKG_VERSION_DEB "${V4W_RELEASE_TAG}")    # 1.0.0~rc6 (deb)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

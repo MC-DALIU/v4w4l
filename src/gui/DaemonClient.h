@@ -25,7 +25,9 @@ public:
     std::function<void(bool)> onReady;
     std::function<void(const QString &)> onStatus;
     std::function<void(bool)> onPending;
-    std::function<void(const QString &)> onWarning;
+    // code is the daemon's stable identifier ("ir_missing", "state_save_failed");
+    // empty when the message only exists as text.
+    std::function<void(const QString &text, const QString &code)> onWarning;
 private:
     struct Request { QJsonObject object; std::function<void(bool,const QJsonObject &)> done; };
     void pump();

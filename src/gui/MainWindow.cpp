@@ -135,7 +135,16 @@ MainWindow::MainWindow(bool connectDaemon,QWidget *parent,bool startHidden):QMai
     warningLabel_->setStyleSheet("QLabel#warningBanner{background:#b3261e;color:#ffffff;border-radius:6px;padding:6px 10px;}");
     auto *dismiss=new QPushButton("清除提示");dismiss->setObjectName("dismissWarning");dismiss->hide();warningRow->addWidget(warningLabel_,1);warningRow->addWidget(dismiss);root->addLayout(warningRow);root->addLayout(body,1);
     connect(dismiss,&QPushButton::clicked,this,[this,dismiss]{warningLabel_->clear();warningLabel_->hide();dismiss->hide();});
-    client_.onWarning=[this,dismiss](const QString &text){warningLabel_->setText("⚠ "+text);warningLabel_->show();dismiss->show();};
+    client_.onWarning=[this,dismiss](const QString &text,const QString &code){
+        // The daemon's own text is English (it also ends up in logs and the
+        // CLI); known codes get a Chinese summary and keep the raw text as a
+        // tooltip so nothing is lost when reporting a bug.
+        QString shown=text;
+        if(code=="ir_missing") shown="预设引用的脉冲响应（IR）无法加载，卷积已关闭；其余效果照常生效。";
+        else if(code=="state_save_failed") shown="参数已生效，但自动保存状态失败；重启 v4wd 后可能回到上次保存的设置。";
+        warningLabel_->setToolTip(text);
+        warningLabel_->setText("⚠ "+shown);warningLabel_->show();dismiss->show();
+    };
     auto *footer=new QHBoxLayout;auto *statusColumn=new QVBoxLayout;
     auto *connectionRow=new QHBoxLayout;
     controlStatus_=new QLabel("未连接控制端");controlStatus_->setObjectName("controlStatus");routeStatus_=new QLabel("路由：—");routeStatus_->setObjectName("routeStatus");
@@ -543,7 +552,28 @@ void MainWindow::rememberPreset(const QString &path) {
 }
 void MainWindow::saveGlobalToPath(const QString &path,bool compatibility) {
     const auto revision=editRevision_;
-    client_.command({{"cmd",compatibility?"save_preset":"save_json"},{"scope","effects"},{"path",path}},[this,path,compatibility,revision](bool ok,const auto &){if(!ok)return;if(!compatibility){presetPath_=path;presetName_->setText("当前音效 · "+QFileInfo(path).completeBaseName());if(editRevision_==revision)setModified(false);rememberPreset(path);client_.patch("preset_label",QFileInfo(path).completeBaseName());client_.patch("preset_path",path);}report(compatibility?"兼容音效导出成功":"全局音效保存成功（不含 Quantum）");});
+    client_.command({{"cmd",compatibility?"save_preset":"save_json"},{"scope","effects"},{"path",path}},
+        [this,path,compatibility,revision](bool ok,const auto &reply){
+            if(!ok)return;
+            // Both writers put the whole current state on disk, so the file the
+            // sound came from is now in sync either way. Guard with the revision
+            // so edits made while the save was in flight still count.
+            presetPath_=path;
+            presetName_->setText("当前音效 · "+QFileInfo(path).completeBaseName());
+            if(editRevision_==revision)setModified(false);
+            rememberPreset(path);
+            client_.patch("preset_label",QFileInfo(path).completeBaseName());
+            client_.patch("preset_path",path);
+            if(!compatibility) {
+                report("全局音效保存成功（不含 Quantum）");
+            } else if(reply.contains("warning")) {
+                // VPF cannot express everything (IR, some fields); the warning
+                // banner already explains what was left out.
+                report("兼容音效已导出，部分项目无法写入 VPF");
+            } else {
+                report("兼容音效导出成功");
+            }
+        });
 }
 void MainWindow::loadGlobal(const QString &path) {
     if(path.isEmpty())return;

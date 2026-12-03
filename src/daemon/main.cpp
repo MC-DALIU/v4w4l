@@ -672,8 +672,11 @@ void handle_client(Demo *d, int c) {
                                  {"bass", preset.bass_enabled}, {"clarity", preset.clarity_enabled},
                                  {"comp", preset.comp_enabled}, {"sv", preset.sv_enabled},
                                  {"conv", d->conv_enabled.load()}, {"ir", preset.ir_path}};
-                        if (preset.conv_enabled && !d->conv_enabled.load())
+                        if (preset.conv_enabled && !d->conv_enabled.load()) {
                             reply["warning"] = "preset IR unavailable; convolution disabled";
+                            reply["warning_code"] = "ir_missing";
+                            reply["warning_detail"] = preset.ir_path;
+                        }
                     } else {
                         reply = {{"ok", false}, {"error", "cannot load preset"}};
                     }
@@ -719,8 +722,11 @@ void handle_client(Demo *d, int c) {
                             throw std::runtime_error("preset enables convolution without an IR");
                         remember_preset_identity(d, path);
                         reply = {{"ok", true}, {"path", path}};
-                        if (!ir_warning.empty())
+                        if (!ir_warning.empty()) {
                             reply["warning"] = ir_warning + "; convolution disabled until the IR is available";
+                            reply["warning_code"] = "ir_missing";
+                            reply["warning_detail"] = ir_warning;
+                        }
                     } catch (const std::exception &e) {
                         reply = {{"ok", false}, {"error", e.what()}};
                     }
@@ -844,6 +850,7 @@ void handle_client(Demo *d, int c) {
                         const std::string warning = "parameters accepted but automatic state save failed";
                         reply["warning"] = reply.contains("warning")
                             ? reply["warning"].get<std::string>() + "; " + warning : warning;
+                        reply["warning_code"] = "state_save_failed";
                     }
                 }
             }

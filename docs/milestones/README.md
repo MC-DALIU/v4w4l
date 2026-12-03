@@ -74,6 +74,7 @@ M<阶段>-<两位序号>-<英文短名>.md
 | M4-33 | 换机安装验证（test machine，两种形态 + 卸载） | done | 2026-11-29 | [M4-33-hardware-install-validation.md](M4-33-hardware-install-validation.md) |
 | M4-34 | 原生安装包（pacman/deb/rpm）与 Release 自动化 | done | 2026-11-29 | [M4-34-native-packages.md](M4-34-native-packages.md) |
 | M4-35 | 系统托盘图标与登录自启动 | done | 2026-12-03 | [M4-35-tray-icon.md](M4-35-tray-icon.md) |
+| M4-36 | VPF 保存清除「已修改」与警告本地化 | done | 2026-12-03 | [M4-36-vpf-save-and-warning-l10n.md](M4-36-vpf-save-and-warning-l10n.md) |
 
 > 新增里程碑时，复制 [`TEMPLATE.md`](TEMPLATE.md) 并更新上表。
 

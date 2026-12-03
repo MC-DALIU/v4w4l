@@ -526,6 +526,24 @@ private slots:
         window.edit("pan",.2);
         peer->write(QJsonDocument(QJsonObject{{"ok",true},{"request_id",save.value("request_id")}}).toJson(QJsonDocument::Compact)+'\n');peer->flush();QCoreApplication::processEvents();QVERIFY(window.modified_);
     }
+    void vpfSaveClearsModifiedState() {
+        // Regression: exporting to .vpf reported success but left "已修改" on,
+        // because only the JSON branch reset the marker.
+        QTemporaryDir dir;QLocalServer server;QVERIFY(server.listen(dir.filePath("vpf.sock")));MainWindow window(false);
+        window.client_.start(server.fullServerName());QTRY_VERIFY(server.hasPendingConnections());auto *peer=server.nextPendingConnection();
+        QTRY_VERIFY(peer->canReadLine());auto initial=QJsonDocument::fromJson(peer->readLine()).object();auto reply=state();reply.insert("request_id",initial.value("request_id"));peer->write(QJsonDocument(reply).toJson(QJsonDocument::Compact)+'\n');peer->flush();QTRY_VERIFY(window.ready_);
+        window.setModified(true);
+        const QString target=dir.filePath("compat preset.vpf");
+        window.saveGlobalToPath(target,true);
+        QTRY_VERIFY(peer->canReadLine());auto save=QJsonDocument::fromJson(peer->readLine()).object();
+        QCOMPARE(save.value("cmd").toString(),"save_preset");
+        QCOMPARE(save.value("scope").toString(),"effects");
+        QCOMPARE(save.value("path").toString(),target);
+        peer->write(QJsonDocument(QJsonObject{{"ok",true},{"request_id",save.value("request_id")}}).toJson(QJsonDocument::Compact)+'\n');peer->flush();
+        QTRY_VERIFY(!window.modified_);
+        QCOMPARE(window.presetPath_,target);
+        QVERIFY(window.findChild<QLabel *>("presetName")->text().contains("compat preset"));
+    }
     void ordinaryWheelScrollsParent() {
         WheelGuard guard;qApp->installEventFilter(&guard);QScrollArea area;area.resize(400,200);auto *content=new QWidget;auto *layout=new QVBoxLayout(content);auto *control=new ParameterControl(0,100,1,50,{});layout->addWidget(control);auto *spacer=new QWidget;spacer->setFixedHeight(1200);layout->addWidget(spacer);area.setWidget(content);area.setWidgetResizable(true);area.show();QCoreApplication::processEvents();
         auto *spin=control->findChild<QDoubleSpinBox *>();const auto global=spin->mapToGlobal(spin->rect().center());
