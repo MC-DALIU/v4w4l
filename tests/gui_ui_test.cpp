@@ -5,6 +5,7 @@
 #include "gui/MainWindow.h"
 #include "gui/ParameterControl.h"
 #include "gui/NavigationDelegate.h"
+#include "gui/SingleInstance.h"
 #include "gui/StereoMeter.h"
 #include <QProxyStyle>
 #include <QStyleFactory>
@@ -33,6 +34,7 @@
 #include <QDir>
 #include <QGroupBox>
 #include <QMenu>
+#include <QSystemTrayIcon>
 #include <cmath>
 using namespace v4w::gui;
 // Deliberately emulate a theme whose hover decoration paints outside a row.
@@ -329,6 +331,19 @@ private slots:
         { MainWindow reopened(false); QVERIFY(!reopened.closeToTray()); }
         window.setCloseToTray(true);
         { MainWindow reopened(false); QVERIFY(reopened.closeToTray()); }
+
+        // Regression: makeSettingsPage() runs before setupTray(); when a tray
+        // icon attaches later, updateTrayPreferencesUi() must enable both
+        // checkboxes instead of leaving them permanently greyed out.
+        QSystemTrayIcon fakeTray;
+        window.tray_=&fakeTray;
+        window.updateTrayPreferencesUi();
+        QVERIFY(toTray->isEnabled());
+        QVERIFY(autostart->isEnabled());
+        window.tray_=nullptr;
+        window.updateTrayPreferencesUi();
+        QVERIFY(!toTray->isEnabled());
+        QVERIFY(!autostart->isEnabled());
     }
     void initialSyncGateAndPages() {
         MainWindow window(false);QVERIFY(!window.findChild<QCheckBox *>("bypass")->isEnabled());
@@ -543,6 +558,54 @@ private slots:
         QTRY_VERIFY(!window.modified_);
         QCOMPARE(window.presetPath_,target);
         QVERIFY(window.findChild<QLabel *>("presetName")->text().contains("compat preset"));
+    }
+    void singleInstanceHandoff() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const QString sock=dir.filePath("gui.sock");
+        SingleInstance primary;
+        bool activated=false;
+        primary.onActivateRequested=[&]{activated=true;};
+        QVERIFY(primary.acquireOrActivate(sock,true));
+
+        SingleInstance hiddenSecond;
+        QVERIFY(!hiddenSecond.acquireOrActivate(sock,false));
+        QCoreApplication::processEvents();
+        QVERIFY(!activated);
+
+        SingleInstance shownSecond;
+        QVERIFY(!shownSecond.acquireOrActivate(sock,true));
+        QTRY_VERIFY(activated);
+    }
+    void otherDspWarningBannerLifecycle() {
+        MainWindow window(false);
+        auto *banner=window.findChild<QLabel *>("warningBanner");
+        auto *dismiss=window.findChild<QPushButton *>("dismissWarning");
+        QVERIFY(banner&&dismiss);
+        QVERIFY(banner->isHidden());
+
+        auto withDsp=state();
+        withDsp.insert("other_dsp_active",true);
+        withDsp.insert("other_dsp_sink","jamesdsp_sink");
+        window.previewState(withDsp);
+        QVERIFY(!banner->isHidden());
+        QVERIFY(banner->text().contains("jamesdsp_sink"));
+
+        // Dismissing keeps it quiet across subsequent 1 Hz polls while the
+        // other DSP stays active, until it disappears and comes back later.
+        dismiss->click();
+        QVERIFY(banner->isHidden());
+        window.previewState(withDsp);
+        QVERIFY(banner->isHidden());
+
+        auto withoutDsp=state();
+        withoutDsp.insert("other_dsp_active",false);
+        withoutDsp.insert("other_dsp_sink","");
+        window.previewState(withoutDsp);
+        window.previewState(withDsp);
+        QVERIFY(!banner->isHidden());
+
+        window.previewState(withoutDsp);
+        QVERIFY(banner->isHidden());
     }
     void ordinaryWheelScrollsParent() {
         WheelGuard guard;qApp->installEventFilter(&guard);QScrollArea area;area.resize(400,200);auto *content=new QWidget;auto *layout=new QVBoxLayout(content);auto *control=new ParameterControl(0,100,1,50,{});layout->addWidget(control);auto *spacer=new QWidget;spacer->setFixedHeight(1200);layout->addWidget(spacer);area.setWidget(content);area.setWidgetResizable(true);area.show();QCoreApplication::processEvents();

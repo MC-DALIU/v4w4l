@@ -1,6 +1,6 @@
 # Maintainer: MC-DALIU <2263157943@qq.com>
 pkgname=v4w4l-git
-pkgver=1.0.0rc6
+pkgver=1.0.0rc7
 pkgrel=1
 pkgdesc="ViPER4Windows-style playback DSP for PipeWire (v4wd daemon + Qt6 control panel)"
 arch=('x86_64')

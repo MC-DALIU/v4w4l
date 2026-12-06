@@ -2,6 +2,7 @@
 // Copyright (C) 2026 V4W4L contributors
 #include "MainWindow.h"
 #include "ParameterControl.h"
+#include "SingleInstance.h"
 #include <QApplication>
 int main(int argc,char **argv) {
     QApplication app(argc,argv);
@@ -11,6 +12,10 @@ int main(int argc,char **argv) {
     // --tray: start in the system tray without showing the window. The login
     // autostart entry uses it; --hidden is accepted as a synonym.
     const bool startInTray=arguments.contains("--tray")||arguments.contains("--hidden");
+    v4w::gui::SingleInstance singleInstance;
+    if(!singleInstance.acquireOrActivate(v4w::gui::SingleInstance::defaultSocketPath(),!startInTray)) {
+        return 0;
+    }
     // Keep the native KDE style in charge of every control. Even font/padding
     // application stylesheets install QStyleSheetStyle, which can retain stale
     // per-widget palettes when the desktop changes its colour scheme at runtime.
@@ -18,8 +23,10 @@ int main(int argc,char **argv) {
     // and NavigationDelegate; do not introduce a global stylesheet here.
     v4w::gui::WheelGuard wheelGuard;app.installEventFilter(&wheelGuard);
     v4w::gui::MainWindow window(true,nullptr,startInTray);
-    // With a tray icon the window may be hidden while the app keeps running.
-    app.setQuitOnLastWindowClosed(!window.trayAvailable());
-    if(!startInTray||!window.trayAvailable())window.show();
+    singleInstance.onActivateRequested=[&window]{window.showFromTray();};
+    // With a tray icon (or while waiting briefly for the desktop tray host at
+    // login), closing/hiding the window must keep the app running.
+    app.setQuitOnLastWindowClosed(!window.trayAvailable()&&!window.trayPending());
+    if(!startInTray||(!window.trayAvailable()&&!window.trayPending()))window.show();
     return app.exec();
 }

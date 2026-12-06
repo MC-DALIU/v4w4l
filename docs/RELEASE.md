@@ -1,8 +1,8 @@
-# V4W4L 1.0.0-rc4 — 功能与限制
+# V4W4L 1.0.0-rc7 — 功能与限制
 
-> 日期：2026-11-29
+> 日期：2026-12-06
 > 许可：GPL-3.0-only
-> 状态：功能齐备的 release candidate；已在第二台机器完成源码构建、系统安装与卸载验证（见 M4-33），并随 GitHub Release 提供 pacman / deb / rpm 三种原生包。
+> 状态：功能齐备的 release candidate；已在第二台机器完成源码构建、系统安装与卸载验证（见 M4-33），并在本机完成托盘单实例、KDE Wayland 启用态及包升级验证（见 M4-35～M4-37）；随 GitHub Release 提供 pacman / deb / rpm 三种原生包。
 
 ## 功能矩阵
 

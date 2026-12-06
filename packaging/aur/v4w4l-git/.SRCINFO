@@ -1,6 +1,6 @@
 pkgbase = v4w4l-git
 	pkgdesc = ViPER4Windows-style playback DSP for PipeWire (v4wd daemon + Qt6 control panel)
-	pkgver = 1.0.0rc2.r1.g37b8f95
+	pkgver = 1.0.0rc7
 	pkgrel = 1
 	url = https://github.com/MC-DALIU/v4w4l
 	install = v4w4l-git.install
@@ -17,6 +17,8 @@ pkgbase = v4w4l-git
 	optdepends = wireplumber: recommended session manager
 	provides = v4w4l
 	conflicts = v4w4l
+	options = !debug
+	options = strip
 	source = v4w4l-git::git+https://github.com/MC-DALIU/v4w4l.git
 	sha256sums = SKIP
 

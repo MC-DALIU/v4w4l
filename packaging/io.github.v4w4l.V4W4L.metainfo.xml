@@ -19,6 +19,11 @@
   <categories><category>AudioVideo</category><category>Audio</category></categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.0-rc7" date="2026-12-06">
+      <description>
+        <p>Single-instance GUI handoff (no duplicate tray icons), delayed tray-host detection at login, enabled tray settings controls, and active detection/avoidance of other DSP sinks.</p>
+      </description>
+    </release>
     <release version="1.0.0-rc6" date="2026-12-03">
       <description>
         <p>System tray icon: the window can close to the tray while audio keeps processing, with quick access to bypass, reset and quit. Optional start-at-login entry.</p>

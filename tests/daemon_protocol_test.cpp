@@ -229,6 +229,19 @@ int main() {
         for (const auto &gain : after_reset["eq_gains"])
             require(std::abs(gain.get<double>() - 1.0) < 1e-6, "reset left an EQ gain");
 
+        // Another DSP sink in the graph must never be chosen as fallback target
+        // and must surface to the GUI via get.
+        client.demo.nodes[901] = NodeRef{901, 901, "jamesdsp_sink", "JamesDSP Sink", "Audio/Sink"};
+        client.demo.nodes[902] = NodeRef{902, 902, "alsa_output.pci", "Speakers", "Audio/Sink"};
+        require(!sink_available(&client.demo, "jamesdsp_sink"), "other DSP sink treated as output device");
+        require(fallback_sink(&client.demo) == "alsa_output.pci", "fallback chose another DSP instead of hardware sink");
+        const auto with_other_dsp = client.request({{"cmd", "get"}});
+        require(with_other_dsp.value("other_dsp_active", false), "get missed active other DSP");
+        require(with_other_dsp.value("other_dsp_sink", "") == "jamesdsp_sink", "get missed other DSP sink name");
+        client.demo.nodes.erase(901);
+        const auto without_other_dsp = client.request({{"cmd", "get"}});
+        require(!without_other_dsp.value("other_dsp_active", true), "get kept stale other DSP flag");
+
         std::cout << "PASS: isolated daemon protocol, full fields, validation, EQ isolation, v1/v2 JSON, failed saves, real IR wiring, persistence warnings\n";
         // mkdtemp directory intentionally retained for evidence; never delete a computed target.
         std::cout << "isolated evidence directory: " << directory << '\n';

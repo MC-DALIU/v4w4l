@@ -33,6 +33,8 @@ class MainWindow : public QMainWindow {
 public:
     explicit MainWindow(bool connectDaemon = true, QWidget *parent = nullptr, bool startHidden = false);
     bool trayAvailable() const { return tray_ != nullptr; }
+    bool trayPending() const { return trayAttachPending_; }
+    void showFromTray();
     // Login autostart entry (~/.config/autostart/v4w-gui.desktop). The
     // V4W_AUTOSTART_DIR environment variable overrides the directory in tests.
     static QString autostartFilePath();
@@ -89,7 +91,9 @@ private:
     QPushButton *restartButton_ = nullptr, *refreshButton_ = nullptr;
     QLabel *restartStatus_ = nullptr;
     void setupTray();
-    void showFromTray();
+    void updateTrayPreferencesUi();
+    void showWarningBanner(const QString &text, const QString &tooltip = {}, bool fromOtherDsp = false);
+    void clearWarningBanner();
     void toggleWindowVisibility();
     void updateControlAvailability();
     void finishBackendRestart(const QString &message);
@@ -124,6 +128,7 @@ private:
     QPushButton *save_;
     QComboBox *quantum_, *scene_;
     QLabel *targetLabel_,*warningLabel_;
+    QPushButton *warningDismiss_=nullptr;
     StereoMeter *inputMeter_=nullptr,*outputMeter_=nullptr;
     quint64 editRevision_=0;
     QString presetPath_;
@@ -131,6 +136,11 @@ private:
     bool applying_=false,modified_=false,ready_=false;
     QSystemTrayIcon *tray_=nullptr;
     QAction *trayBypass_=nullptr,*trayAutostart_=nullptr,*trayClose_=nullptr;
+    QCheckBox *closeToTrayCheck_=nullptr,*startAtLoginCheck_=nullptr;
+    QTimer trayRetryTimer_;
+    int trayRetryCount_=0;
+    bool trayAttachPending_=false;
     bool closeToTray_=true,quitting_=false;
+    bool otherDspBannerActive_=false,otherDspWarningDismissed_=false;
 };
 }

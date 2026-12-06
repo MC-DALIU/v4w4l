@@ -159,9 +159,9 @@ jobs:
           fail_on_unmatched_files: true
           # Publish as a regular release even for rc tags: GitHub hides
           # pre-releases from the sidebar and /releases/latest, which made every
-          # build look like "only tags exist". The body says it is a candidate.
-          name: V4W4L ${{ github.ref_name }} (release candidate)
+          # build look like "only tags exist". The title/body note rc builds.
+          name: ${{ contains(github.ref_name, 'rc') && format('V4W4L {0} (release candidate)', github.ref_name) || format('V4W4L {0}', github.ref_name) }}
           body: |
-            Release candidate build of V4W4L. Install the package for your
-            distribution below; the daemon runs as a systemd user service.
+            Install the native package for your distribution below; the daemon
+            runs as a systemd user service (`systemctl --user enable --now v4w.service`).
           prerelease: false

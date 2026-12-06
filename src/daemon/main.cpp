@@ -123,6 +123,7 @@ struct Demo {
     uint64_t frames = 0;
     double peak = 0.0;
     bool jdsp_present = false;
+    std::string other_dsp_logged;
     bool sink_volume_set = false;
 
     std::atomic<float> pre_gain{1.0f};
@@ -817,6 +818,16 @@ void handle_client(Demo *d, int c) {
                     reply["target"] = d->target_name;
                     reply["target_desc"] = d->target_description;
                     reply["sink"] = d->sink_name;
+                    std::string other_dsp;
+                    for (const auto &[id, n] : d->nodes) {
+                        if (n.media_class == "Audio/Sink" &&
+                            (n.name == "jamesdsp_sink" || n.name == "easyeffects_sink")) {
+                            other_dsp = n.name;
+                            break;
+                        }
+                    }
+                    reply["other_dsp_active"] = !other_dsp.empty();
+                    reply["other_dsp_sink"] = other_dsp;
                 } else if (cmd == "reset") {
                     reset_effects(d);
                     reply = {{"ok", true}};
@@ -1097,8 +1108,12 @@ void move_streams_async(const std::string &sink_name) {
     }).detach();
 }
 
+bool is_other_dsp_sink(const std::string &name) {
+    return name == "jamesdsp_sink" || name == "easyeffects_sink";
+}
+
 bool sink_available(Demo *d, const std::string &name) {
-    if (name.empty() || name == d->sink_name) return false;
+    if (name.empty() || name == d->sink_name || is_other_dsp_sink(name)) return false;
     for (const auto &[id, n] : d->nodes)
         if (n.name == name && n.media_class == "Audio/Sink") return true;
     return false;
@@ -1110,13 +1125,16 @@ std::string fallback_sink(Demo *d) {
     if (sink_available(d, d->original_configured)) return d->original_configured;
     if (sink_available(d, d->original_default)) return d->original_default;
     for (const auto &[id, n] : d->nodes)
-        if (n.media_class == "Audio/Sink" && n.name != d->sink_name) return n.name;
+        if (n.media_class == "Audio/Sink" && n.name != d->sink_name && !is_other_dsp_sink(n.name))
+            return n.name;
     return {};
 }
 
 void retarget(Demo *d, const std::string &name) {
     std::lock_guard route_lock(d->route_mutex);
-    if ((!d->takeover && !d->stream_route) || name.empty() || name == d->sink_name) return;
+    if ((!d->takeover && !d->stream_route) || name.empty() || name == d->sink_name ||
+        is_other_dsp_sink(name))
+        return;
     if (name == d->target_name) {
         if (d->takeover) {
             const std::string json = "{\"name\":\"" + d->sink_name + "\"}";
@@ -1241,10 +1259,9 @@ int on_metadata_property(void *data, uint32_t subject, const char *key, const ch
 
     if (d->stream_route) {
         if (is_default) {
-            if (name == d->sink_name) {
-                // Old takeover left our sink as default. Follow the configured
-                // hardware sink only while it exists; a stale entry (unplugged
-                // USB device) must fall back to a sink that is really present.
+            if (name == d->sink_name || is_other_dsp_sink(name)) {
+                // Old takeover left our sink as default, or another DSP took
+                // default. Follow a real hardware sink instead of chaining DSPs.
                 const std::string next = fallback_sink(d);
                 if (!next.empty() && next != d->target_name) retarget(d, next);
                 return 0;
@@ -1252,8 +1269,10 @@ int on_metadata_property(void *data, uint32_t subject, const char *key, const ch
             if (!name.empty() && (d->target_name.empty() || name != d->target_name))
                 retarget(d, name);
         } else {
-            d->original_configured = name;
-            d->have_configured = true;
+            if (!is_other_dsp_sink(name) && name != d->sink_name) {
+                d->original_configured = name;
+                d->have_configured = true;
+            }
         }
         maybe_takeover(d);
         return 0;
@@ -1327,10 +1346,14 @@ void on_node_info(void *data, const pw_node_info *info) {
     d->nodes[info->id] = n;
     const bool identity_changed = n.name != previous.name || n.serial != previous.serial ||
                                   n.media_class != previous.media_class;
-    if (n.name == "jamesdsp_sink") {
-        d->jdsp_present = true;
-        std::fprintf(stderr, "[v4wd] warning: JamesDSP sink detected\n");
-        if (d->default_set && d->takeover && !d->allow_jdsp) {
+    if (is_other_dsp_sink(n.name)) {
+        if (n.name == "jamesdsp_sink") d->jdsp_present = true;
+        if (d->other_dsp_logged != n.name) {
+            d->other_dsp_logged = n.name;
+            std::fprintf(stderr, "[v4wd] warning: another DSP sink detected (%s)\n",
+                         n.name.c_str());
+        }
+        if (d->default_set && d->takeover && !d->allow_jdsp && n.name == "jamesdsp_sink") {
             std::fprintf(stderr,
                          "[v4wd] JamesDSP appeared after takeover; restoring default and stopping.\n");
             restore_default(d);

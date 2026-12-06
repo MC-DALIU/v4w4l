@@ -127,23 +127,28 @@ MainWindow::MainWindow(bool connectDaemon,QWidget *parent,bool startHidden):QMai
     // its final height after the central layout runs.
     navigation_->viewport()->installEventFilter(this);
     sidebarLayout->addWidget(navigation_,1);
+    // Restore GUI-local window preferences before building the Settings page so
+    // the checkboxes reflect the saved choice from the start.
+    closeToTray_=QSettings().value("ui/closeToTray",true).toBool();
     pages_=new QStackedWidget;pages_->setObjectName("pages");
     const QList<QWidget *> content{makeEqPage(),makeTonePage(),makeDynamicsPage(),makeSpacePage(),makeConvolutionPage(),makePresetPage(),makeSettingsPage(),makeAboutPage()};
     for(auto *w:content) { auto *scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(w);pages_->addWidget(scroll); }
     body->addWidget(sidebar);body->addWidget(pages_,1);
     auto *warningRow=new QHBoxLayout;warningLabel_=new QLabel;warningLabel_->setObjectName("warningBanner");warningLabel_->setWordWrap(true);warningLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);warningLabel_->hide();
     warningLabel_->setStyleSheet("QLabel#warningBanner{background:#b3261e;color:#ffffff;border-radius:6px;padding:6px 10px;}");
-    auto *dismiss=new QPushButton("清除提示");dismiss->setObjectName("dismissWarning");dismiss->hide();warningRow->addWidget(warningLabel_,1);warningRow->addWidget(dismiss);root->addLayout(warningRow);root->addLayout(body,1);
-    connect(dismiss,&QPushButton::clicked,this,[this,dismiss]{warningLabel_->clear();warningLabel_->hide();dismiss->hide();});
-    client_.onWarning=[this,dismiss](const QString &text,const QString &code){
+    warningDismiss_=new QPushButton("清除提示");warningDismiss_->setObjectName("dismissWarning");warningDismiss_->hide();warningRow->addWidget(warningLabel_,1);warningRow->addWidget(warningDismiss_);root->addLayout(warningRow);root->addLayout(body,1);
+    connect(warningDismiss_,&QPushButton::clicked,this,[this]{
+        if(otherDspBannerActive_) otherDspWarningDismissed_=true;
+        clearWarningBanner();
+    });
+    client_.onWarning=[this](const QString &text,const QString &code){
         // The daemon's own text is English (it also ends up in logs and the
         // CLI); known codes get a Chinese summary and keep the raw text as a
         // tooltip so nothing is lost when reporting a bug.
         QString shown=text;
         if(code=="ir_missing") shown="预设引用的脉冲响应（IR）无法加载，卷积已关闭；其余效果照常生效。";
         else if(code=="state_save_failed") shown="参数已生效，但自动保存状态失败；重启 v4wd 后可能回到上次保存的设置。";
-        warningLabel_->setToolTip(text);
-        warningLabel_->setText("⚠ "+shown);warningLabel_->show();dismiss->show();
+        showWarningBanner("⚠ "+shown,text,false);
     };
     auto *footer=new QHBoxLayout;auto *statusColumn=new QVBoxLayout;
     auto *connectionRow=new QHBoxLayout;
@@ -186,12 +191,13 @@ MainWindow::MainWindow(bool connectDaemon,QWidget *parent,bool startHidden):QMai
     meterClient_.onUnavailable=[this]{inputMeter_->setAvailable(false);outputMeter_->setAvailable(false);};
     meterAnimation_.setInterval(33);
     connect(&meterAnimation_,&QTimer::timeout,this,[this]{updateMeters();});
-    // Restore the window prefs that only make sense with a tray icon.
-    const QSettings uiSettings;
-    closeToTray_=uiSettings.value("ui/closeToTray",true).toBool();
+    trayRetryTimer_.setSingleShot(true);
+    trayRetryTimer_.setInterval(1000);
+    connect(&trayRetryTimer_,&QTimer::timeout,this,[this]{setupTray();});
     meterClock_.start();meterAnimation_.start();
     setupTray();
-    if(startHidden) hide();
+    if(startHidden&&!trayAttachPending_&&!tray_) show();
+    else if(startHidden) hide();
     if(connectDaemon) {
         QString runtime=qEnvironmentVariable("XDG_RUNTIME_DIR");if(runtime.isEmpty())runtime="/tmp";
         client_.start(runtime+"/v4w.sock");
@@ -236,32 +242,85 @@ bool MainWindow::startAtLogin() const {
 
 void MainWindow::setStartAtLogin(bool enabled) {
     const QString path=autostartFilePath();
-    if(!enabled) { QFile::remove(path); return; }
-    QDir().mkpath(QFileInfo(path).absolutePath());
-    QFile file(path);
-    if(!file.open(QIODevice::WriteOnly|QIODevice::Truncate|QIODevice::Text)) {
-        report("无法写入自启动项："+path);
-        return;
+    if(!enabled) {
+        QFile::remove(path);
+    } else {
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile file(path);
+        if(!file.open(QIODevice::WriteOnly|QIODevice::Truncate|QIODevice::Text)) {
+            report("无法写入自启动项："+path);
+        } else {
+            // --tray starts the control panel hidden, so logging in does not pop a
+            // window over whatever the user is doing.
+            const QString entry=QString(
+                "[Desktop Entry]\n"
+                "Type=Application\n"
+                "Name=V4W4L Control Panel\n"
+                "Comment=Start the V4W4L control panel in the system tray\n"
+                "Exec=%1 --tray\n"
+                "Icon=io.github.v4w4l.V4W4L\n"
+                "Terminal=false\n"
+                "X-GNOME-Autostart-enabled=true\n")
+                .arg(execQuoted(QCoreApplication::applicationFilePath()));
+            file.write(entry.toUtf8());
+            file.close();
+            if(!QFileInfo(path).isFile()) report("自启动项创建失败："+path);
+        }
     }
-    // --tray starts the control panel hidden, so logging in does not pop a
-    // window over whatever the user is doing.
-    const QString entry=QString(
-        "[Desktop Entry]\n"
-        "Type=Application\n"
-        "Name=V4W4L Control Panel\n"
-        "Comment=Start the V4W4L control panel in the system tray\n"
-        "Exec=%1 --tray\n"
-        "Icon=io.github.v4w4l.V4W4L\n"
-        "Terminal=false\n"
-        "X-GNOME-Autostart-enabled=true\n")
-        .arg(execQuoted(QCoreApplication::applicationFilePath()));
-    file.write(entry.toUtf8());
-    file.close();
-    if(!QFileInfo(path).isFile()) report("自启动项创建失败："+path);
+    const bool active=startAtLogin();
+    if(trayAutostart_&&trayAutostart_->isChecked()!=active) {
+        QSignalBlocker block(trayAutostart_); trayAutostart_->setChecked(active);
+    }
+    if(startAtLoginCheck_&&startAtLoginCheck_->isChecked()!=active) {
+        QSignalBlocker block(startAtLoginCheck_); startAtLoginCheck_->setChecked(active);
+    }
+}
+
+void MainWindow::updateTrayPreferencesUi() {
+    const bool available=trayAvailable();
+    if(closeToTrayCheck_) {
+        closeToTrayCheck_->setEnabled(available);
+        closeToTrayCheck_->setToolTip(available
+            ?"取消勾选后，关闭窗口就等于退出控制台；v4wd 服务不受影响。"
+            :"当前桌面没有可用的系统托盘，关闭窗口会直接退出控制台。");
+        if(closeToTrayCheck_->isChecked()!=closeToTray_) {
+            QSignalBlocker block(closeToTrayCheck_);
+            closeToTrayCheck_->setChecked(closeToTray_);
+        }
+    }
+    if(startAtLoginCheck_) {
+        startAtLoginCheck_->setEnabled(available);
+        startAtLoginCheck_->setToolTip(available
+            ?"写入 "+autostartFilePath()+"，登录后以 --tray 启动，不弹窗。"
+            :"当前桌面没有可用的系统托盘，无法以托盘模式自启动。");
+        const bool active=startAtLogin();
+        if(startAtLoginCheck_->isChecked()!=active) {
+            QSignalBlocker block(startAtLoginCheck_);
+            startAtLoginCheck_->setChecked(active);
+        }
+    }
 }
 
 void MainWindow::setupTray() {
-    if(!QSystemTrayIcon::isSystemTrayAvailable()) return;
+    if(tray_) return;
+    if(!QSystemTrayIcon::isSystemTrayAvailable()) {
+        // At cold login an autostarted --tray process can beat plasmashell's
+        // StatusNotifierWatcher registration by a few seconds. Retry briefly on
+        // real desktops; stay deterministic in offscreen tests.
+        if(QGuiApplication::platformName()!="offscreen"&&trayRetryCount_<15) {
+            ++trayRetryCount_;
+            trayAttachPending_=true;
+            trayRetryTimer_.start();
+        } else {
+            trayAttachPending_=false;
+            if(qApp) qApp->setQuitOnLastWindowClosed(true);
+            if(!isVisible()&&!quitting_) showFromTray();
+        }
+        updateTrayPreferencesUi();
+        return;
+    }
+    trayAttachPending_=false;
+    trayRetryTimer_.stop();
     setWindowIcon(appIcon());
     tray_=new QSystemTrayIcon(appIcon(),this);
     tray_->setToolTip("V4W4L · 音频控制台");
@@ -284,11 +343,7 @@ void MainWindow::setupTray() {
     trayClose_=menu->addAction("关闭窗口时留在托盘");
     trayClose_->setCheckable(true);
     trayClose_->setChecked(closeToTray_);
-    connect(trayClose_,&QAction::toggled,this,[this](bool checked){
-        if(closeToTray_==checked)return;
-        closeToTray_=checked;
-        QSettings().setValue("ui/closeToTray",checked);
-    });
+    connect(trayClose_,&QAction::toggled,this,[this](bool checked){setCloseToTray(checked);});
     menu->addSeparator();
     auto *quit=menu->addAction("退出");
     connect(quit,&QAction::triggered,this,[this]{quitting_=true;qApp->quit();});
@@ -302,6 +357,8 @@ void MainWindow::setupTray() {
         QSignalBlocker block(trayBypass_);trayBypass_->setChecked(checked);
     });
     tray_->show();
+    if(qApp) qApp->setQuitOnLastWindowClosed(false);
+    updateTrayPreferencesUi();
 }
 
 void MainWindow::setCloseToTray(bool enabled) {
@@ -309,6 +366,24 @@ void MainWindow::setCloseToTray(bool enabled) {
     closeToTray_=enabled;
     QSettings().setValue("ui/closeToTray",enabled);
     if(trayClose_) { QSignalBlocker block(trayClose_); trayClose_->setChecked(enabled); }
+    if(closeToTrayCheck_&&closeToTrayCheck_->isChecked()!=enabled) {
+        QSignalBlocker block(closeToTrayCheck_); closeToTrayCheck_->setChecked(enabled);
+    }
+}
+
+void MainWindow::showWarningBanner(const QString &text,const QString &tooltip,bool fromOtherDsp) {
+    otherDspBannerActive_=fromOtherDsp;
+    warningLabel_->setToolTip(tooltip);
+    warningLabel_->setText(text);
+    warningLabel_->show();
+    if(warningDismiss_) warningDismiss_->show();
+}
+
+void MainWindow::clearWarningBanner() {
+    otherDspBannerActive_=false;
+    warningLabel_->clear();
+    warningLabel_->hide();
+    if(warningDismiss_) warningDismiss_->hide();
 }
 
 void MainWindow::showFromTray() {
@@ -473,7 +548,21 @@ void MainWindow::applyState(const QJsonObject &o) {
     }
     meterStatus_->setText(meterSampleRate_>0?QString("引擎采样率 %1 Hz").arg(meterSampleRate_,0,'g',6):"引擎采样率 —");
     if(o.contains("control_revision")&&o.contains("applied_revision"))revisionStatus_->setText(o.value("process_quantum").toDouble()<=0?"等待音频处理":o.value("applied_revision").toDouble()>=o.value("control_revision").toDouble()?"音频线程已采用参数":"参数已接受 · 等待音频线程采用");else revisionStatus_->setText("处理状态：—");
-    revisionStatus_->setToolTip("仅报告参数快照采用情况，不保证路由或实际扬声器出声。");report("控制端已同步");applying_=false;
+    revisionStatus_->setToolTip("仅报告参数快照采用情况，不保证路由或实际扬声器出声。");
+    if(o.contains("other_dsp_active")) {
+        if(o.value("other_dsp_active").toBool()) {
+            const QString sink=o.value("other_dsp_sink").toString("other DSP");
+            if(!otherDspWarningDismissed_&&(warningLabel_->isHidden()||otherDspBannerActive_)) {
+                showWarningBanner(
+                    QString("⚠ 检测到另一个音频处理器正在运行（%1），同时开启可能争夺音频流或导致声音异常；当前输出已尽量避开它，建议只保留一个音效器。").arg(sink),
+                    sink,true);
+            }
+        } else {
+            otherDspWarningDismissed_=false;
+            if(otherDspBannerActive_) clearWarningBanner();
+        }
+    }
+    report("控制端已同步");applying_=false;
 }
 bool MainWindow::event(QEvent *event) {
     const bool result=QMainWindow::event(event);
