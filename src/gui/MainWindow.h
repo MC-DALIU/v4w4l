@@ -5,6 +5,7 @@
 #include "MeterClient.h"
 #include "MeterBallistics.h"
 #include <QElapsedTimer>
+#include <QJsonObject>
 #include <QTimer>
 #include <QMainWindow>
 #include <QMap>
@@ -20,6 +21,7 @@ class QLineEdit;
 class QListWidgetItem;
 class QSystemTrayIcon;
 class QAction;
+class QJsonObject;
 class QCloseEvent;
 class QResizeEvent;
 class QPushButton;
@@ -29,6 +31,7 @@ namespace v4w::gui {
 class ParameterControl;
 class EqEditor;
 class StereoMeter;
+class DebugDialog;
 class MainWindow : public QMainWindow {
 public:
     explicit MainWindow(bool connectDaemon = true, QWidget *parent = nullptr, bool startHidden = false);
@@ -44,6 +47,8 @@ public:
     void setCloseToTray(bool enabled);
     void setPage(int page);
     void updateNavigationSpacer();
+    // Debug console: exposed via --debug or seven clicks on the version label.
+    void openDebugConsole();
     // Read-only/offline injection for offscreen visual regression tests.
     void previewState(const QJsonObject &state);
     // Nav/page order. Kept explicit so tests and the offline-guard logic do
@@ -91,6 +96,7 @@ private:
     QPushButton *restartButton_ = nullptr, *refreshButton_ = nullptr;
     QLabel *restartStatus_ = nullptr;
     void setupTray();
+    void registerVersionClick();
     void updateTrayPreferencesUi();
     void showWarningBanner(const QString &text, const QString &tooltip = {}, bool fromOtherDsp = false);
     void clearWarningBanner();
@@ -128,8 +134,10 @@ private:
     QPushButton *save_;
     QComboBox *quantum_, *scene_;
     QLabel *targetLabel_,*warningLabel_;
+    QLabel *versionLabel_=nullptr;
     QPushButton *warningDismiss_=nullptr;
     StereoMeter *inputMeter_=nullptr,*outputMeter_=nullptr;
+    DebugDialog *debugDialog_=nullptr;
     quint64 editRevision_=0;
     QString presetPath_;
     QString targetDesc_;
@@ -142,5 +150,8 @@ private:
     bool trayAttachPending_=false;
     bool closeToTray_=true,quitting_=false;
     bool otherDspBannerActive_=false,otherDspWarningDismissed_=false;
+    QJsonObject lastState_;
+    int versionClickCount_=0;
+    QElapsedTimer versionClickClock_;
 };
 }

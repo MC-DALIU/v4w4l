@@ -54,5 +54,23 @@ int main() {
     check(!accepts({{"format", "v4w4l-eq-preset"}, {"version", 1}}, true), "EQ-only file rejected by global loader");
     check(!accepts({{"format", "v4w4l-preset"}, {"version", 99}}, true), "future version rejected");
     check(!accepts({{"format", "v4w4l-preset"}, {"version", 2}}, true), "v2 requires effects scope");
+    // Debug tuning: a nested object of known, finite, bounded internal values.
+    check(accepts({{"debug", {{"eq_q", 2.5}, {"limiter_release_ms", 50.0}}}}, false), "valid debug patch accepted");
+    check(!accepts({{"debug", {{"nope", 1.0}}}}, false), "unknown debug parameter rejected");
+    check(!accepts({{"debug", {{"eq_q", 99.0}}}}, false), "debug parameter range enforced");
+    check(!accepts({{"debug", {{"eq_q", "x"}}}}, false), "debug parameter must be numeric");
+    check(!accepts({{"debug", 5}}, false), "debug must be an object");
+    {
+        Json effectsWithDebug = out; effectsWithDebug["debug"] = {{"eq_q", 2.0}};
+        check(!accepts(effectsWithDebug, true), "effects preset may not carry debug tuning");
+        Json stateWithDebug = out; stateWithDebug["format"] = "v4w4l-state"; stateWithDebug.erase("scope");
+        stateWithDebug["debug"] = {{"eq_q", 2.0}};
+        check(accepts(stateWithDebug, true), "saved state may carry debug tuning");
+    }
+    {
+        Json old = {{"pre", 0.5}, {"debug", {{"eq_q", 3.0}}}};
+        const Json cleaned = v4w::control::effects_document(old);
+        check(!cleaned.contains("debug"), "effects document strips debug tuning");
+    }
     return failures ? 1 : 0;
 }

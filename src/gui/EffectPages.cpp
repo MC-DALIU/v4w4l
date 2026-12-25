@@ -233,7 +233,10 @@ QWidget *MainWindow::makeAboutPage() {
     };
 
     auto *info=section("V4W4L");
-    addRow(info,0,"版本",QString::fromLatin1(V4W_RELEASE_TAG),"aboutVersion");
+    versionLabel_=addRow(info,0,"版本",QString::fromLatin1(V4W_RELEASE_TAG),"aboutVersion");
+    versionLabel_->installEventFilter(this);
+    versionLabel_->setCursor(Qt::PointingHandCursor);
+    versionLabel_->setToolTip("点击 7 次打开调试控制台（也可以在启动时加 --debug）。");
     addRow(info,1,"许可","GPL-3.0-only","aboutLicense");
     addRow(info,2,"项目","非官方互操作实现：把 ViPER4Windows 1.0.5.4 的播放端音效重写为 Linux / PipeWire 原生 DSP 与 Qt6 控制台。");
     addRow(info,3,"作者","V4W4L contributors");

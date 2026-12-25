@@ -41,8 +41,20 @@ public:
         finite_rate_ = finite;
         delay_ = std::clamp<std::size_t>(
             static_cast<std::size_t>(std::lround(finite * kLookaheadMs / 1000.0)), 1, kCapacity - 1);
-        release_ = 1.0 - std::exp(-1.0 / (finite * kReleaseMs / 1000.0));
+        release_ = 1.0 - std::exp(-1.0 / (finite * release_ms_ / 1000.0));
         reset();
+    }
+
+    // Debug tuning: release time and interpolation safety margin. Cheap to
+    // call every block; it only recomputes the coefficient when values change.
+    void configure(double release_ms, double margin) {
+        release_ms = std::clamp(release_ms, 1.0, 1000.0);
+        margin = std::clamp(margin, 1.0, 1.5);
+        if (release_ms != release_ms_) {
+            release_ms_ = release_ms;
+            release_ = 1.0 - std::exp(-1.0 / (finite_rate_ * release_ms_ / 1000.0));
+        }
+        margin_ = margin;
     }
 
     void reset() {
@@ -92,7 +104,7 @@ public:
             peak = std::max(peak, std::abs(interpolate(history_l_, phase)));
             peak = std::max(peak, std::abs(interpolate(history_r_, phase)));
         }
-        peak *= kInterpolationMargin;
+        peak *= margin_;
 
         if (peak > ceiling_) {
             const double required = static_cast<double>(ceiling_) / peak;
@@ -181,6 +193,8 @@ private:
     double mix_ = 0.0, enable_step_ = 1.0 / 192.0, disable_step_ = 1.0 / 480.0;
     bool initialized_ = false;
     double release_ = 0.0;
+    double release_ms_ = kReleaseMs;
+    double margin_ = kInterpolationMargin;
     double finite_rate_ = 48000.0;
     float ceiling_db_ = static_cast<float>(kCeilingDb);
     float ceiling_ = kCeiling;

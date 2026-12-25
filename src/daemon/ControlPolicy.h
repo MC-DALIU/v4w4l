@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include <nlohmann/json.hpp>
+#include "core/DebugParams.h"
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -30,6 +31,20 @@ inline void validate_patch(const Json &patch, bool strict = true, bool legacy_ar
             for (const auto &g : v)
                 require(g.is_number() && std::isfinite(g.get<double>()) && g.get<double>() >= 0 && g.get<double>() <= std::numeric_limits<float>::max(),
                         "eq_gains must be finite nonnegative float gains");
+            continue;
+        }
+        if (k == "debug") {
+            require(v.is_object(), "debug must be an object");
+            for (auto it2 = v.begin(); it2 != v.end(); ++it2) {
+                const auto *spec = v4w::find_debug_spec(it2.key());
+                require(spec != nullptr, "unknown debug parameter: " + it2.key());
+                const auto &dv = it2.value();
+                require(dv.is_number() && std::isfinite(dv.get<double>()),
+                        "debug parameter " + it2.key() + " must be a finite number");
+                const double number = dv.get<double>();
+                require(number >= spec->min && number <= spec->max,
+                        "debug parameter " + it2.key() + " out of range");
+            }
             continue;
         }
         if (k == "output_safety_enabled") { require(v.is_boolean(), k + " must be boolean"); continue; }
@@ -82,10 +97,12 @@ inline void validate_document(const Json &j) {
         require(format == "v4w4l-state" || !j.contains("output_safety_enabled"), "effects preset must not change the output safety switch");
         require(format == "v4w4l-state" || !j.contains("preset_label"), "effects preset must not carry a display label");
         require(format == "v4w4l-state" || !j.contains("preset_path"), "effects preset must not carry a source path");
+        require(format == "v4w4l-state" || !j.contains("debug"), "effects preset must not carry debug tuning");
     }
     validate_patch(j, false, version == 1); // v1 retains prefix-array merge and unknown metadata.
 }
 inline Json effects_document(Json state) {
+    state.erase("debug");
     state.erase("quantum");
     state.erase("output_ceiling_db");
     state.erase("output_safety_enabled");

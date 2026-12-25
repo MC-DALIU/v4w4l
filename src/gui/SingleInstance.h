@@ -21,9 +21,11 @@ public:
 
     // Returns true if this process became the primary instance and is now
     // listening. Returns false if an existing instance accepted the handoff.
-    bool acquireOrActivate(const QString &socketPath, bool activateWindow, int waitMs = 600);
+    bool acquireOrActivate(const QString &socketPath, bool activateWindow, int waitMs = 600,
+                           bool debugConsole = false);
 
     std::function<void()> onActivateRequested;
+    std::function<void()> onDebugRequested;
 
 private:
     void handleConnection();

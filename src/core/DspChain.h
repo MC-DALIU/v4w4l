@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "Convolver.h"
+#include "DebugParams.h"
 #include "EqResponse.h"
 #include "LookaheadLimiter.h"
 
@@ -81,6 +82,10 @@ struct Params {
     float spatial_width = 1.0f;    // V4W raw 1..3
     bool vhe_enabled = false;
     int vhe_room = 0;              // 0..4
+
+    // Internal algorithm constants, exposed only through the debug console.
+    // Defaults are the tuned behaviour; presets never carry these.
+    DebugTuning debug;
 };
 
 class Biquad {
@@ -176,8 +181,11 @@ public:
     }
 
     void process(float &l, float &r, const Params &p) {
-        const float input = (l + r) * 0.015f;
-        const float feedback = 0.70f + 0.28f * std::clamp(p.reverb_room, 0.0f, 1.0f);
+        const auto &dbg = p.debug;
+        const float input = (l + r) * dbg.reverb_input_gain;
+        const float feedback = std::clamp(dbg.reverb_feedback_base +
+                                          dbg.reverb_feedback_span * std::clamp(p.reverb_room, 0.0f, 1.0f),
+                                          0.0f, 0.98f);
         const float damp = std::clamp(p.reverb_damp, 0.0f, 0.95f);
         float out_l = 0.0f, out_r = 0.0f;
         for (int i = 0; i < 8; ++i) {
@@ -198,8 +206,8 @@ public:
             const float in_l = out_l, in_r = out_r;
             out_l = -in_l + al;
             out_r = -in_r + ar;
-            al = in_l + al * 0.5f;
-            ar = in_r + ar * 0.5f;
+            al = in_l + al * dbg.reverb_ap_feedback;
+            ar = in_r + ar * dbg.reverb_ap_feedback;
             if (++ap_idx_l_[i] >= static_cast<int>(ap_l_[i].size())) ap_idx_l_[i] = 0;
             if (++ap_idx_r_[i] >= static_cast<int>(ap_r_[i].size())) ap_idx_r_[i] = 0;
         }
@@ -238,13 +246,14 @@ public:
     }
 
     void process(float &l, float &r, const Params &p) {
+        const auto &dbg = p.debug;
         if (p.spatial_enabled) {
             // Width 1.0 is neutral; up to 3.0 widens the side signal by ~7 dB.
             const float width = std::clamp(p.spatial_width, 1.0f, 3.0f);
-            const float gain = 1.0f + 0.6f * (width - 1.0f);
+            const float gain = 1.0f + dbg.spatial_width_gain * (width - 1.0f);
             const float mid = 0.5f * (l + r);
             const float side = 0.5f * (l - r);
-            const float trim = 1.0f / (1.0f + 0.2f * (gain - 1.0f));
+            const float trim = 1.0f / (1.0f + dbg.spatial_trim * (gain - 1.0f));
             l = (mid + side * gain) * trim;
             r = (mid - side * gain) * trim;
         }
@@ -253,11 +262,13 @@ public:
             // network (four damped combs + two all-passes). Room size scales
             // the reflection spacing, the tail length and the wet amount.
             const double room = std::clamp(p.vhe_room, 0, 4);
-            const float wet = 0.22f + 0.10f * static_cast<float>(room);
-            const float feedback = 0.55f + 0.075f * static_cast<float>(room);
-            constexpr float damping = 0.30f;
-            const float in_l = l + 0.30f * r;
-            const float in_r = r + 0.30f * l;
+            const float wet = std::clamp(dbg.vhe_wet_base + dbg.vhe_wet_step * static_cast<float>(room),
+                                         0.0f, 1.0f);
+            const float feedback = std::clamp(dbg.vhe_feedback_base + dbg.vhe_feedback_step *
+                                                  static_cast<float>(room), 0.0f, 0.95f);
+            const float damping = std::clamp(dbg.vhe_damping, 0.0f, 0.95f);
+            const float in_l = l + dbg.vhe_crossfeed * r;
+            const float in_r = r + dbg.vhe_crossfeed * l;
             float tail_l = 0.0f, tail_r = 0.0f;
             for (int i = 0; i < 4; ++i) {
                 float &bl = comb_l_[i][static_cast<size_t>(comb_idx_l_[i])];
@@ -271,8 +282,8 @@ public:
                 if (++comb_idx_l_[i] >= static_cast<int>(comb_l_[i].size())) comb_idx_l_[i] = 0;
                 if (++comb_idx_r_[i] >= static_cast<int>(comb_r_[i].size())) comb_idx_r_[i] = 0;
             }
-            tail_l *= 0.25f;
-            tail_r *= 0.25f;
+            tail_l *= dbg.vhe_tail_gain;
+            tail_r *= dbg.vhe_tail_gain;
             for (int i = 0; i < 2; ++i) {
                 float &al = ap_l_[i][static_cast<size_t>(ap_idx_l_[i])];
                 float &ar = ap_r_[i][static_cast<size_t>(ap_idx_r_[i])];
@@ -284,8 +295,8 @@ public:
                 if (++ap_idx_l_[i] >= static_cast<int>(ap_l_[i].size())) ap_idx_l_[i] = 0;
                 if (++ap_idx_r_[i] >= static_cast<int>(ap_r_[i].size())) ap_idx_r_[i] = 0;
             }
-            l = l * (1.0f - 0.35f * wet) + tail_l * wet;
-            r = r * (1.0f - 0.35f * wet) + tail_r * wet;
+            l = l * (1.0f - dbg.vhe_wet_mix * wet) + tail_l * wet;
+            r = r * (1.0f - dbg.vhe_wet_mix * wet) + tail_r * wet;
         }
     }
 
@@ -315,6 +326,7 @@ public:
         if (p.bypass) {
             // No effects, but the always-on safety stage still runs so bypass
             // cannot emit samples above FS and keeps the same 4 ms timeline.
+            limiter_.configure(p.debug.limiter_release_ms, p.debug.limiter_margin);
             for (uint32_t i = 0; i < n; ++i) limiter_.process(l[i], r[i], p.limiter_ceiling_db, p.output_safety);
             return;
         }
@@ -338,46 +350,60 @@ public:
             // Calibration: 05_bass_max (Natural, raw 7, 40 mm) was fitted as
             // f0=72.4 Hz, Q=1.74, ~9.7 dB shelving gain. Keep the fitted shape
             // and scale the raw parameter onto that measured ceiling.
+            const auto &dbg = p.debug;
             const double spk = std::clamp(p.bass_spk, 40, 125);
-            const double f = 72.4 * std::pow(40.0 / spk, 0.6);
+            const double f = dbg.bass_f0_base * std::pow(40.0 / spk, dbg.bass_f0_exp);
             const bool pure = p.bass_mode == 1;
             const double raw = std::clamp<double>(p.bass_gain, 0.0, 7.0);
-            const double gain_db = 9.7 * (raw / 7.0) * (pure ? 1.3 : 1.0);
-            const double q = pure ? 2.2 : 1.75;
-            const double ff = pure ? f * 0.85 : f;
+            const double gain_db = dbg.bass_shelf_gain_db * (raw / 7.0) *
+                                   (pure ? dbg.bass_pure_gain_mul : 1.0);
+            const double q = pure ? dbg.bass_q_pure : dbg.bass_q_natural;
+            const double ff = pure ? f * dbg.bass_pure_freq_mul : f;
             bass_l_.set_low_shelf(fs_, ff, q, gain_db);
             bass_r_.set_low_shelf(fs_, ff, q, gain_db);
             if (pure) {
-                pure_lp_l_.set_lowpass(fs_, 120.0, 0.707);
-                pure_lp_r_.set_lowpass(fs_, 120.0, 0.707);
+                pure_lp_l_.set_lowpass(fs_, dbg.bass_pure_lp_hz, 0.707);
+                pure_lp_r_.set_lowpass(fs_, dbg.bass_pure_lp_hz, 0.707);
                 // Pure Bass in V4W also darkens the top end.
-                pure_hf_l_.set_high_shelf(fs_, 3500.0, 0.7, -4.0);
-                pure_hf_r_.set_high_shelf(fs_, 3500.0, 0.7, -4.0);
+                pure_hf_l_.set_high_shelf(fs_, dbg.bass_pure_hf_hz, 0.7, dbg.bass_pure_hf_gain_db);
+                pure_hf_r_.set_high_shelf(fs_, dbg.bass_pure_hf_hz, 0.7, dbg.bass_pure_hf_gain_db);
             }
         }
         // Clarity has three genuinely different shapes; previously all modes
         // shared one shelf and only moved its corner by a few hundred Hz, which
         // was inaudible.
-        const double clarity_db = 20.0 * std::log10(1.0 + std::max(p.clarity_gain, 0.0f) * 1.3);
+        const auto &cdbg = p.debug;
+        const double clarity_db = 20.0 * std::log10(1.0 + std::max(p.clarity_gain, 0.0f) *
+                                                         cdbg.clarity_gain_scale);
         bool clarity_bell = false;
         if (p.clarity_enabled) {
             if (p.clarity_mode == 0) {
-                // Natural: gentle air shelf above 6 kHz, no mid presence.
-                clarity_l_.set_high_shelf(fs_, 6000.0, 0.70, clarity_db * 0.75);
-                clarity_r_.set_high_shelf(fs_, 6000.0, 0.70, clarity_db * 0.75);
+                // Natural: gentle air shelf, no mid presence.
+                clarity_l_.set_high_shelf(fs_, cdbg.clarity_nat_hz, cdbg.clarity_nat_q,
+                                          clarity_db * cdbg.clarity_nat_gain_mul);
+                clarity_r_.set_high_shelf(fs_, cdbg.clarity_nat_hz, cdbg.clarity_nat_q,
+                                          clarity_db * cdbg.clarity_nat_gain_mul);
             } else if (p.clarity_mode == 1) {
-                // OZone+: presence around 3.2 kHz plus a little air.
-                clarity_l_.set_peaking(fs_, 3200.0, 1.10, clarity_db * 0.90);
-                clarity_r_.set_peaking(fs_, 3200.0, 1.10, clarity_db * 0.90);
-                clarity2_l_.set_high_shelf(fs_, 10000.0, 0.70, clarity_db * 0.45);
-                clarity2_r_.set_high_shelf(fs_, 10000.0, 0.70, clarity_db * 0.45);
+                // OZone+: mid presence plus a little air.
+                clarity_l_.set_peaking(fs_, cdbg.clarity_oz_hz, cdbg.clarity_oz_q,
+                                       clarity_db * cdbg.clarity_oz_gain_mul);
+                clarity_r_.set_peaking(fs_, cdbg.clarity_oz_hz, cdbg.clarity_oz_q,
+                                       clarity_db * cdbg.clarity_oz_gain_mul);
+                clarity2_l_.set_high_shelf(fs_, cdbg.clarity_oz_air_hz, cdbg.clarity_oz_air_q,
+                                           clarity_db * cdbg.clarity_oz_air_gain_mul);
+                clarity2_r_.set_high_shelf(fs_, cdbg.clarity_oz_air_hz, cdbg.clarity_oz_air_q,
+                                           clarity_db * cdbg.clarity_oz_air_gain_mul);
                 clarity_bell = true;
             } else {
                 // X-HiFi: stronger top-end shelf plus an air band lift.
-                clarity_l_.set_high_shelf(fs_, 8000.0, 0.55, clarity_db * 1.00);
-                clarity_r_.set_high_shelf(fs_, 8000.0, 0.55, clarity_db * 1.00);
-                clarity2_l_.set_peaking(fs_, 12000.0, 0.90, clarity_db * 0.35);
-                clarity2_r_.set_peaking(fs_, 12000.0, 0.90, clarity_db * 0.35);
+                clarity_l_.set_high_shelf(fs_, cdbg.clarity_xh_hz, cdbg.clarity_xh_q,
+                                          clarity_db * cdbg.clarity_xh_gain_mul);
+                clarity_r_.set_high_shelf(fs_, cdbg.clarity_xh_hz, cdbg.clarity_xh_q,
+                                          clarity_db * cdbg.clarity_xh_gain_mul);
+                clarity2_l_.set_peaking(fs_, cdbg.clarity_xh_bell_hz, cdbg.clarity_xh_bell_q,
+                                        clarity_db * cdbg.clarity_xh_bell_gain_mul);
+                clarity2_r_.set_peaking(fs_, cdbg.clarity_xh_bell_hz, cdbg.clarity_xh_bell_q,
+                                        clarity_db * cdbg.clarity_xh_bell_gain_mul);
                 clarity_bell = true;
             }
         }
@@ -413,7 +439,7 @@ public:
                 xl *= gain; xr *= gain;
             }
             if (p.tube_enabled) {
-                tube_.process(xl, xr);
+                tube_.process(xl, xr, p.debug);
             }
             if (p.bass_enabled) {
                 xl = bass_l_.process(xl);
@@ -422,8 +448,8 @@ public:
                     // Pure Bass: add low-frequency harmonics, not just a shelf.
                     const float hl = pure_lp_l_.process(xl);
                     const float hr = pure_lp_r_.process(xr);
-                    xl += 0.18f * std::tanh(2.0f * hl);
-                    xr += 0.18f * std::tanh(2.0f * hr);
+                    xl += p.debug.bass_pure_harmonics * std::tanh(p.debug.bass_pure_drive * hl);
+                    xr += p.debug.bass_pure_harmonics * std::tanh(p.debug.bass_pure_drive * hr);
                     xl = pure_hf_l_.process(xl);
                     xr = pure_hf_r_.process(xr);
                 }
@@ -437,7 +463,7 @@ public:
                 }
             }
             if (p.cure_enabled) {
-                cure_.process(xl, xr, p.cure_level, fs_);
+                cure_.process(xl, xr, p.cure_level, fs_, p.debug);
             }
             if (p.reverb_enabled) {
                 reverb_.process(xl, xr, p);
@@ -445,6 +471,7 @@ public:
             float out_l = xl * post;
             float out_r = xr * post;
             if (p.swap_channels) std::swap(out_l, out_r);
+            limiter_.configure(p.debug.limiter_release_ms, p.debug.limiter_margin);
             limiter_.process(out_l, out_r, p.limiter_ceiling_db, p.output_safety);
             l[i] = out_l;
             r[i] = out_r;
@@ -465,21 +492,28 @@ private:
     struct TubeState {
         float hp_l = 0.0f, hp_r = 0.0f;
         double fs_ = 48000.0;
+        double lp_hz_ = 9000.0, lp_q_ = 0.707;
         Biquad lp_l_, lp_r_;
         void set_sample_rate(double fs) {
             fs_ = fs;
             lp_l_.set_lowpass(fs, 9000.0, 0.707);
             lp_r_.set_lowpass(fs, 9000.0, 0.707);
+            lp_hz_ = 9000.0;
+            lp_q_ = 0.707;
         }
-        static float shape(float x) {
-            constexpr float bias = 0.15f;
-            constexpr float drive = 1.6f;
-            constexpr float trim = 0.62f;
-            return (std::tanh(drive * x + bias) - std::tanh(bias)) * trim;
+        static float shape(float x, const DebugTuning &dbg) {
+            return (std::tanh(dbg.tube_drive * x + dbg.tube_bias) - std::tanh(dbg.tube_bias)) *
+                   dbg.tube_trim;
         }
-        void process(float &l, float &r) {
-            float yl = shape(l), yr = shape(r);
-            const float block = 1.0f - std::exp(-2.0f * static_cast<float>(M_PI) * 15.0f /
+        void process(float &l, float &r, const DebugTuning &dbg) {
+            if (dbg.tube_lp_hz != lp_hz_ || dbg.tube_lp_q != lp_q_) {
+                lp_hz_ = dbg.tube_lp_hz;
+                lp_q_ = dbg.tube_lp_q;
+                lp_l_.set_lowpass(fs_, lp_hz_, lp_q_);
+                lp_r_.set_lowpass(fs_, lp_hz_, lp_q_);
+            }
+            float yl = shape(l, dbg), yr = shape(r, dbg);
+            const float block = 1.0f - std::exp(-2.0f * static_cast<float>(M_PI) * dbg.tube_dc_hz /
                                                 static_cast<float>(fs_));
             hp_l += block * (yl - hp_l);
             hp_r += block * (yr - hp_r);
@@ -499,14 +533,16 @@ private:
             configured = true;  // shelf coefficients are refreshed per level below
             (void)fs;
         }
-        void process(float &l, float &r, int level, double fs) {
+        void process(float &l, float &r, int level, double fs, const DebugTuning &dbg) {
             if (!configured) configure(fs);
             // Protect the top end as well: stronger levels roll the highs off,
             // which is what makes the stage audible on bright material.
-            const double hf_db = level <= 0 ? -1.5 : (level == 1 ? -3.0 : -4.5);
-            hf_l_.set_high_shelf(fs, 7000.0, 0.7, hf_db);
-            hf_r_.set_high_shelf(fs, 7000.0, 0.7, hf_db);
-            const float cutoff = level >= 2 ? 800.0f : (level == 1 ? 900.0f : 1000.0f);
+            const double hf_db = level <= 0 ? dbg.cure_hf_db_low
+                                : (level == 1 ? dbg.cure_hf_db_mid : dbg.cure_hf_db_high);
+            hf_l_.set_high_shelf(fs, dbg.cure_hf_hz, dbg.cure_hf_q, hf_db);
+            hf_r_.set_high_shelf(fs, dbg.cure_hf_hz, dbg.cure_hf_q, hf_db);
+            const float cutoff = level >= 2 ? dbg.cure_cutoff_high
+                                                 : (level == 1 ? dbg.cure_cutoff_mid : dbg.cure_cutoff_low);
             const float coef = 1.0f - std::exp(-2.0f * static_cast<float>(M_PI) * cutoff /
                                                static_cast<float>(fs));
             lp_l += coef * (l - lp_l);
@@ -514,11 +550,12 @@ private:
             // Protection scales with programme level, so quiet passages keep
             // their image and loud peaks get more cross-feed.
             const float peak = std::max(std::abs(l), std::abs(r));
-            env += 0.0005f * (peak - env);
-            const float drive = std::clamp(env * 2.0f, 0.0f, 1.0f);
-            const float base = level <= 0 ? 0.12f : (level == 1 ? 0.22f : 0.34f);
+            env += dbg.cure_env_coef * (peak - env);
+            const float drive = std::clamp(env * dbg.cure_drive, 0.0f, 1.0f);
+            const float base = level <= 0 ? dbg.cure_mix_low
+                              : (level == 1 ? dbg.cure_mix_mid : dbg.cure_mix_high);
             const float mix = base * (0.5f + 0.5f * drive);
-            const float trim = 1.0f / (1.0f + 0.7f * mix);
+            const float trim = 1.0f / (1.0f + dbg.cure_trim * mix);
             const float out_l = (l + lp_r * mix) * trim;
             const float out_r = (r + lp_l * mix) * trim;
             l = hf_l_.process(out_l);
@@ -539,7 +576,7 @@ private:
                                         std::max(p.comp_release, 10.0f) / 1000.0f));
             env_db += (level_db > env_db ? attack : release) * (level_db - env_db);
             const float over = env_db - p.comp_threshold;
-            constexpr float knee = 6.0f;  // fixed soft knee, dB
+            const float knee = p.debug.comp_knee_db;  // soft knee, dB
             const float slope = 1.0f - 1.0f / std::max(p.comp_ratio, 1.0f);
             float reduction = 0.0f;
             if (over >= knee * 0.5f) reduction = -over * slope;
@@ -559,15 +596,17 @@ private:
         float gain = 1.0f;
 
         float process(float l, float r, const Params &p, double fs) {
+            const auto &dbg = p.debug;
             const float x = 0.5f * (l * l + r * r);
-            const float a = 0.001f;
+            const float a = dbg.sv_env_coef;
             env = (1.0f - a) * env + a * x;
             const float db = 10.0f * std::log10(env + 1e-12f);
             const float want_db = p.sv_target - db;
             float target = std::pow(10.0f, want_db / 20.0f);
-            target = std::clamp(target, 0.05f, std::max(p.sv_max_gain, 0.05f));
+            const float floor_gain = std::max(dbg.sv_min_gain, 1e-4f);
+            target = std::clamp(target, floor_gain, std::max(p.sv_max_gain, floor_gain));
             const float strength = std::clamp(p.sv_strength, 0.0f, 1.0f);
-            const float coef = 0.0005f + 0.01f * strength;
+            const float coef = dbg.sv_gain_smooth_base + dbg.sv_gain_smooth_scale * strength;
             gain += (target - gain) * coef;
             (void)fs;
             return gain;
@@ -575,11 +614,14 @@ private:
     };
 
     void rebuild_eq(const Params &p) {
+        const double q = std::clamp<double>(p.debug.eq_q, 0.05, 20.0);
+        const bool q_changed = q != q_;
+        if (q_changed) q_ = q;
         for (std::size_t i = 0; i < eq::kBandCount; ++i) {
             // Parameters are supplied afresh each block. Only redesign changed
-            // bands (or all bands after a sample-rate change), preserving the
+            // bands (or all bands after a sample-rate/Q change), preserving the
             // biquads' delay state so editing a control does not reset audio.
-            if (!coeff_dirty_ && p.eq_gain[i] == cached_eq_gain_[i]) continue;
+            if (!q_changed && !coeff_dirty_ && p.eq_gain[i] == cached_eq_gain_[i]) continue;
             const double db = eq::effective_gain_db(p.eq_gain[i]);
             eq_l_[i].set_peaking(fs_, kEqFreqs[i], q_, db);
             eq_r_[i].set_peaking(fs_, kEqFreqs[i], q_, db);

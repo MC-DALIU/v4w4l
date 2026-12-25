@@ -3,7 +3,9 @@
 #include "gui/EqEditor.h"
 #include "gui/EqPresetStore.h"
 #include "gui/MainWindow.h"
+#include "gui/DebugDialog.h"
 #include "gui/ParameterControl.h"
+#include "core/DebugParams.h"
 #include "gui/NavigationDelegate.h"
 #include "gui/SingleInstance.h"
 #include "gui/StereoMeter.h"
@@ -575,6 +577,12 @@ private slots:
         SingleInstance shownSecond;
         QVERIFY(!shownSecond.acquireOrActivate(sock,true));
         QTRY_VERIFY(activated);
+
+        bool debugRequested = false;
+        primary.onDebugRequested = [&]{ debugRequested = true; };
+        SingleInstance debugSecond;
+        QVERIFY(!debugSecond.acquireOrActivate(sock, true, 600, true));
+        QTRY_VERIFY(debugRequested);
     }
     void otherDspWarningBannerLifecycle() {
         MainWindow window(false);
@@ -606,6 +614,34 @@ private slots:
 
         window.previewState(withoutDsp);
         QVERIFY(banner->isHidden());
+    }
+    void debugConsoleUnlocksBySevenClicksAndShowsState() {
+        MainWindow window(false);
+        window.show();
+        window.setPage(MainWindow::AboutPage);
+        QCoreApplication::processEvents();
+        auto *version=window.findChild<QLabel *>("aboutVersion");
+        QVERIFY(version);
+        QVERIFY(!window.findChild<DebugDialog *>());
+        for (int i = 0; i < 6; ++i) { QTest::mouseClick(version, Qt::LeftButton); QCoreApplication::processEvents(); }
+        QVERIFY(!window.findChild<DebugDialog *>());
+        QTest::mouseClick(version, Qt::LeftButton);
+        QCoreApplication::processEvents();
+        auto *dialog=window.findChild<DebugDialog *>();
+        QVERIFY(dialog);
+        QVERIFY(dialog->isVisible());
+        // Every spec has a spin box, and daemon state updates the controls.
+        QCOMPARE(dialog->findChildren<QDoubleSpinBox *>().size(), int(v4w::kDebugParamCount));
+        auto withDebug=state();
+        QJsonObject debug{{"eq_q", 2.75}, {"limiter_release_ms", 42.0}};
+        withDebug.insert("debug", debug);
+        window.previewState(withDebug);
+        QCOMPARE(dialog->currentDebug().value("eq_q").toDouble(), 2.75);
+        QCOMPARE(dialog->currentDebug().value("limiter_release_ms").toDouble(), 42.0);
+        // The debug dialog can also be opened directly (the --debug flag path).
+        MainWindow other(false);
+        other.openDebugConsole();
+        QVERIFY(other.findChild<DebugDialog *>());
     }
     void ordinaryWheelScrollsParent() {
         WheelGuard guard;qApp->installEventFilter(&guard);QScrollArea area;area.resize(400,200);auto *content=new QWidget;auto *layout=new QVBoxLayout(content);auto *control=new ParameterControl(0,100,1,50,{});layout->addWidget(control);auto *spacer=new QWidget;spacer->setFixedHeight(1200);layout->addWidget(spacer);area.setWidget(content);area.setWidgetResizable(true);area.show();QCoreApplication::processEvents();

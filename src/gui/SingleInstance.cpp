@@ -24,7 +24,8 @@ QString SingleInstance::defaultSocketPath() {
     return QDir::tempPath() + "/v4w-gui-" + QString::number(static_cast<unsigned>(::getuid())) + ".sock";
 }
 
-bool SingleInstance::acquireOrActivate(const QString &socketPath, bool activateWindow, int waitMs) {
+bool SingleInstance::acquireOrActivate(const QString &socketPath, bool activateWindow, int waitMs,
+                                       bool debugConsole) {
     if (socketPath.isEmpty()) return true;
     QDir().mkpath(QFileInfo(socketPath).absolutePath());
 
@@ -49,7 +50,9 @@ bool SingleInstance::acquireOrActivate(const QString &socketPath, bool activateW
         QLocalSocket peer;
         peer.connectToServer(socketPath);
         if (peer.waitForConnected(100)) {
-            peer.write(activateWindow ? "show\n" : "ping\n");
+            const QByteArray command = debugConsole ? "debug\n"
+                                      : (activateWindow ? "show\n" : "ping\n");
+            peer.write(command);
             peer.flush();
             peer.waitForBytesWritten(150);
             peer.waitForReadyRead(200);
@@ -74,6 +77,10 @@ void SingleInstance::handleConnection() {
         client->flush();
         client->disconnectFromServer();
         if (line == "show" && onActivateRequested) onActivateRequested();
+        if (line == "debug") {
+            if (onActivateRequested) onActivateRequested();
+            if (onDebugRequested) onDebugRequested();
+        }
     }
 }
 }

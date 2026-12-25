@@ -1,6 +1,6 @@
-# V4W4L 1.0.0-rc7 — 功能与限制
+# V4W4L 1.0.0-rc8 — 功能与限制
 
-> 日期：2026-12-06
+> 日期：2026-12-25
 > 许可：GPL-3.0-only
 > 状态：功能齐备的 release candidate；已在第二台机器完成源码构建、系统安装与卸载验证（见 M4-33），并在本机完成托盘单实例、KDE Wayland 启用态及包升级验证（见 M4-35～M4-37）；随 GitHub Release 提供 pacman / deb / rpm 三种原生包。
 
@@ -24,6 +24,7 @@
 | 安全限幅 | ✅ | 常开真峰值前瞻限幅，默认 −1 dBFS，上限可调 −12…0，可关闭 |
 | `.vpf` 导入/导出 | ✅ | 字段越界会回退/夹限（M4-25），不会再整份加载失败 |
 | Qt6 GUI | ✅ | 八页：均衡器/音色/动态/空间/卷积/预设/设置/关于 |
+| 调试控制台 | ✅ | `--debug` 或关于页版本号 7 连击；70 个内部 DSP 参数 + JSON 补丁（M4-38） |
 | 预设库 | ✅ | 用户自选文件或文件夹来源；双击加载；隐藏单项；保存覆盖源文件 |
 | Unix socket JSON | ✅ | get/meters/set/set_quantum/load_json/load_preset/load_ir/save_json/save_preset/quit |
 | JDSP 互斥 | ✅ | 默认拒绝接管，`--allow-jdsp` 可覆盖 |

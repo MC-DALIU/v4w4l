@@ -242,6 +242,52 @@ int main() {
         const auto without_other_dsp = client.request({{"cmd", "get"}});
         require(!without_other_dsp.value("other_dsp_active", true), "get kept stale other DSP flag");
 
+        // Debug tuning: app-level internal parameters, visible in get and
+        // reachable from RT capture_params but never part of presets or reset.
+        require(initial.contains("debug") && std::abs(initial["debug"].value("eq_q", 0.0) - 4.0) < 1e-6,
+                "get lacks default debug tuning");
+        require(client.request({{"cmd", "set"}, {"debug", {{"eq_q", 2.25}, {"tube_drive", 2.5}}}})
+                    .value("ok", false), "debug patch rejected");
+        auto debug_state = client.request({{"cmd", "get"}});
+        require(std::abs(debug_state["debug"].value("eq_q", 0.0) - 2.25) < 1e-6, "debug eq_q not round-tripped");
+        require(std::abs(client.demo.debug_tuning.tube_drive - 2.5f) < 1e-6f, "debug tuning not stored in daemon");
+        {
+            v4w::Params dbg_captured;
+            uint64_t dbg_revision = 0;
+            require(capture_params(&client.demo, dbg_captured, dbg_revision), "capture params with debug tuning");
+            require(std::abs(dbg_captured.debug.eq_q - 2.25f) < 1e-6f, "debug tuning not reaching RT params");
+        }
+        require(!client.request({{"cmd", "set"}, {"debug", {{"eq_q", 99.0}}}}).value("ok", true),
+                "out-of-range debug value accepted");
+        require(!client.request({{"cmd", "set"}, {"debug", {{"unknown_knob", 1.0}}}}).value("ok", true),
+                "unknown debug key accepted");
+        require(std::abs(client.demo.debug_tuning.eq_q - 2.25f) < 1e-6f, "rejected debug patch mutated state");
+        // Effects presets never carry debug tuning; a hand-edited file is ignored.
+        {
+            const std::string debug_preset = std::string(directory) + "/debug-carrying.json";
+            { std::ofstream file(debug_preset);
+              file << json{{"format", "v4w4l-preset"}, {"version", 2}, {"scope", "effects"},
+                           {"pre", 0.3}, {"debug", {{"eq_q", 1.0}}}}; }
+            require(client.request({{"cmd", "load_json"}, {"path", debug_preset}}).value("ok", false),
+                    "preset containing debug should load (debug ignored)");
+            require(std::abs(client.demo.debug_tuning.eq_q - 2.25f) < 1e-6f,
+                    "preset load changed debug tuning");
+        }
+        // reset() must keep debug tuning (app-level like quantum/safety).
+        require(client.request({{"cmd", "reset"}}).value("ok", false), "reset rejected");
+        require(std::abs(client.demo.debug_tuning.eq_q - 2.25f) < 1e-6f, "reset changed debug tuning");
+        // Persistence goes through state.json.
+        require(client.request({{"cmd", "set"}, {"debug", {{"eq_q", 2.5}}}}).value("ok", false), "debug set before save");
+        {
+            const std::string state_file = std::string(directory) + "/v4w/state.json";
+            std::ifstream f(state_file);
+            require(f.good(), "state.json not written");
+            auto saved = json::parse(f);
+            require(saved.contains("debug") &&
+                        std::abs(saved["debug"].value("eq_q", 0.0) - 2.5) < 1e-6,
+                    "state.json did not persist debug tuning");
+        }
+
         std::cout << "PASS: isolated daemon protocol, full fields, validation, EQ isolation, v1/v2 JSON, failed saves, real IR wiring, persistence warnings\n";
         // mkdtemp directory intentionally retained for evidence; never delete a computed target.
         std::cout << "isolated evidence directory: " << directory << '\n';

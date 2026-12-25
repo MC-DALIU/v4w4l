@@ -168,6 +168,10 @@ struct Demo {
     std::atomic<bool> vhe_enabled{false};
     std::atomic<int> vhe_room{0};
     v4w::DspChain chain;
+    // Debug-only internal tuning (state.json "debug", never in effects presets).
+    // Mutated under control_mutex while parameter_epoch is odd; the RT thread
+    // copies it inside capture_params under the same epoch guard.
+    v4w::DebugTuning debug_tuning;
     std::atomic<bool> quit{false};
     int control_fd = -1;
     int lock_fd = -1;
@@ -321,6 +325,9 @@ nlohmann::json snapshot(Demo *d) {
     j["spatial_width"] = d->spatial_width.load();
     j["vhe_enabled"] = d->vhe_enabled.load();
     j["vhe_room"] = d->vhe_room.load();
+    j["debug"] = nlohmann::json::object();
+    for (const auto &spec : v4w::kDebugSpecs)
+        j["debug"][spec.key] = d->debug_tuning.*(spec.member);
     return j;
 }
 
@@ -425,6 +432,14 @@ void apply_snapshot(Demo *d, const nlohmann::json &j) {
     bv("vhe_enabled", d->vhe_enabled); iv("vhe_room", d->vhe_room);
     bv("conv_enabled", d->conv_enabled); fv("conv_gain", d->conv_gain);
     if (j.contains("ir_path")) d->ir_path = j["ir_path"].get<std::string>();
+    if (j.contains("debug") && j["debug"].is_object()) {
+        for (const auto &spec : v4w::kDebugSpecs) {
+            if (!j["debug"].contains(spec.key)) continue;
+            const auto &value = j["debug"][spec.key];
+            if (!value.is_number()) continue;
+            d->debug_tuning.*(spec.member) = std::clamp(value.get<float>(), spec.min, spec.max);
+        }
+    }
 }
 
 // Same-directory temporary file + fsync + rename: a failed write never truncates
@@ -701,6 +716,9 @@ void handle_client(Demo *d, int c) {
                         std::ifstream f(path);
                         if (!f) throw std::runtime_error("cannot open json");
                         auto document = nlohmann::json::parse(f);
+                        // Debug tuning is app-level: even a hand-edited preset
+                        // must never change it.
+                        document.erase("debug");
                         if (document.value("format", "v4w4l-preset") != "v4w4l-preset")
                             throw std::runtime_error("load_json accepts effects presets only");
                         v4w::control::validate_document(document);
@@ -994,6 +1012,7 @@ bool capture_params(Demo *d, v4w::Params &out, uint64_t &revision_out) {
         p.spatial_width = d->spatial_width.load();
         p.vhe_enabled = d->vhe_enabled.load();
         p.vhe_room = d->vhe_room.load();
+        p.debug = d->debug_tuning;
 
         const auto revision = d->control_revision.load();
         if (epoch == d->parameter_epoch.load()) {

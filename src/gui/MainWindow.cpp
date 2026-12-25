@@ -4,6 +4,7 @@
 #include "AdaptiveCards.h"
 #include "ParameterControl.h"
 #include "NavigationDelegate.h"
+#include "DebugDialog.h"
 #include "StereoMeter.h"
 #include <QAction>
 #include <QApplication>
@@ -27,6 +28,7 @@
 #include <QPen>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QProgressBar>
 #include <QScrollArea>
@@ -228,7 +230,29 @@ void MainWindow::resizeEvent(QResizeEvent *event) {
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
     if(navigation_&&watched==navigation_->viewport()&&event->type()==QEvent::Resize)
         updateNavigationSpacer();
+    if(versionLabel_&&watched==versionLabel_&&event->type()==QEvent::MouseButtonRelease) {
+        auto *mouse=static_cast<QMouseEvent *>(event);
+        if(mouse->button()==Qt::LeftButton) registerVersionClick();
+    }
     return QMainWindow::eventFilter(watched,event);
+}
+
+void MainWindow::registerVersionClick() {
+    // Seven clicks, each within 2 s of the previous one, unlock the console.
+    if(versionClickClock_.isValid()&&versionClickClock_.elapsed()>2000) versionClickCount_=0;
+    versionClickClock_.restart();
+    if(++versionClickCount_>=7) {
+        versionClickCount_=0;
+        openDebugConsole();
+    }
+}
+
+void MainWindow::openDebugConsole() {
+    if(!debugDialog_) debugDialog_=new DebugDialog(&client_,this);
+    if(!lastState_.isEmpty()) debugDialog_->applyState(lastState_);
+    debugDialog_->show();
+    debugDialog_->raise();
+    debugDialog_->activateWindow();
 }
 QString MainWindow::autostartFilePath() {
     QString dir=qEnvironmentVariable("V4W_AUTOSTART_DIR");
@@ -498,6 +522,7 @@ void MainWindow::report(const QString &text){
     controlStatus_->setToolTip(text+"\n控制端同步只表示已读取后端状态，不保证应用音频经过效果链。");
 }
 void MainWindow::applyState(const QJsonObject &o) {
+    lastState_=o;
     applying_=true;
     for(auto it=bindings_.begin();it!=bindings_.end();++it)if(o.contains(it.key()))it.value().apply(o.value(it.key()));
     eq::Gains gains;QString error;if(EqPresetStore::parseGains(o.value("eq_gains").toArray(),gains,error)&&!eq_->editing())eq_->setGains(gains);
@@ -562,6 +587,7 @@ void MainWindow::applyState(const QJsonObject &o) {
             if(otherDspBannerActive_) clearWarningBanner();
         }
     }
+    if(debugDialog_&&debugDialog_->isVisible()) debugDialog_->applyState(o);
     report("控制端已同步");applying_=false;
 }
 bool MainWindow::event(QEvent *event) {
