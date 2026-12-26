@@ -112,7 +112,8 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y \
             build-essential cmake ninja-build pkg-config \
             qt6-base-dev libpipewire-0.3-dev libfftw3-dev libsndfile1-dev \
-            nlohmann-json3-dev libgl-dev desktop-file-utils fontconfig fonts-dejavu-core
+            nlohmann-json3-dev libgl-dev desktop-file-utils fontconfig fonts-dejavu-core \
+            file fakeroot dpkg-dev
       - name: Build and test
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -121,9 +122,21 @@ jobs:
           ctest --test-dir build --output-on-failure
       - name: Create package
         run: |
-          cd build && cpack -G DEB
+          cd build
+          if ! cpack -G DEB > /tmp/cpack.log 2>&1; then
+            echo "::error::cpack -G DEB failed (Debian 13)"
+            tail -30 /tmp/cpack.log | while IFS= read -r line; do
+              echo "::error::${line//\%/%25}"
+            done
+            exit 1
+          fi
+          ls -l *.deb
           mkdir -p /tmp/out
-          for f in *.deb; do mv "$f" "${f%_amd64.deb}_debian13_amd64.deb"; done
+          for f in *.deb; do
+            [ -e "$f" ] || continue
+            mv "$f" "${f%_amd64.deb}_debian13_amd64.deb"
+          done
+          ls -l *.deb
           cp *.deb /tmp/out/
       - name: Install package
         run: apt-get install -y /tmp/out/*.deb
