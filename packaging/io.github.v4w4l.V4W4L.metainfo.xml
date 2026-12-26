@@ -19,6 +19,11 @@
   <categories><category>AudioVideo</category><category>Audio</category></categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.0-rc10" date="2026-12-26">
+      <description>
+        <p>Separate Debian 13 (trixie) deb built against Debian's library names; the Ubuntu 24.04 deb filename is now marked with its target release.</p>
+      </description>
+    </release>
     <release version="1.0.0-rc9" date="2026-12-26">
       <description>
         <p>Debug console controls now use a slider plus an editable spin box; typed values are no longer overwritten by state pushes and Enter commits them.</p>

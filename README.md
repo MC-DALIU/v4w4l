@@ -8,7 +8,7 @@ A native Linux reimplementation of the **playback-side DSP** of ViPER4Windows 1.
 running as a PipeWire filter with a Qt6 control panel. 2-channel only, `.vpf` and
 `.irs` compatible, GPL-3.0-only.
 
-Current release: **1.0.0-rc9** — see [Releases](https://github.com/MC-DALIU/v4w4l/releases).
+Current release: **1.0.0-rc10** — see [Releases](https://github.com/MC-DALIU/v4w4l/releases).
 
 ![V4W4L control panel, equalizer page](docs/assets/app-eq-light.png)
 
@@ -99,18 +99,21 @@ Every tagged release ships native packages built in CI (`.github/workflows/packa
 | Format | File | Built on |
 |---|---|---|
 | pacman | `v4w4l-<version>-1-x86_64.pkg.tar.zst` | Arch Linux container |
-| deb | `v4w4l_<version>_amd64.deb` | Ubuntu 24.04 |
+| deb (Ubuntu) | `v4w4l_<version>_ubuntu24.04_amd64.deb` | Ubuntu 24.04 |
+| deb (Debian) | `v4w4l_<version>_debian13_amd64.deb` | Debian 13 (trixie) container |
 | rpm | `v4w4l-<version>-1.x86_64.rpm` | Fedora container |
 
 ```bash
-sudo pacman -U v4w4l-1.0.0rc9-1-x86_64.pkg.tar.zst   # Arch
-sudo apt install ./v4w4l_1.0.0.rc9_amd64.deb          # Debian/Ubuntu
-sudo dnf install ./v4w4l-1.0.0rc9-1.x86_64.rpm       # Fedora
+sudo pacman -U v4w4l-1.0.0rc10-1-x86_64.pkg.tar.zst   # Arch
+sudo apt install ./v4w4l_1.0.0.rc10_ubuntu24.04_amd64.deb  # Ubuntu 24.04
+sudo apt install ./v4w4l_1.0.0.rc10_debian13_amd64.deb     # Debian 13 (trixie)
+sudo dnf install ./v4w4l-1.0.0rc10-1.x86_64.rpm       # Fedora
 systemctl --user daemon-reload && systemctl --user enable --now v4w.service
 ```
 
-The deb is built on Ubuntu 24.04 and its library dependencies follow that release;
-the rpm is built on current Fedora. The packages install the same files as
+The debs are built separately on Ubuntu 24.04 and Debian 13 because their
+library package names differ (Ubuntu's t64 transition); pick the one matching
+your release. The rpm is built on current Fedora. The packages install the same files as
 `cmake --install`, and removing them leaves your settings in `~/.config/v4w` untouched. The pacman recipe lives in
 [`packaging/aur/`](packaging/aur/) and the deb/rpm metadata in the CPack block of
 `CMakeLists.txt`.

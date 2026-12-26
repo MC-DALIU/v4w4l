@@ -58,7 +58,7 @@ jobs:
           path: /out/*.pkg.tar.zst
 
   deb:
-    name: Debian/Ubuntu package (deb)
+    name: Ubuntu 24.04 package (deb)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -77,7 +77,11 @@ jobs:
       - name: Create package
         run: |
           cd build && cpack -G DEB
-          mkdir -p /tmp/out && cp *.deb /tmp/out/
+          mkdir -p /tmp/out
+          # The dependency names are release-specific (Ubuntu's t64 transition),
+          # so put the target release in the filename.
+          for f in *.deb; do mv "$f" "${f%_amd64.deb}_ubuntu24.04_amd64.deb"; done
+          cp *.deb /tmp/out/
       - name: Install package
         run: sudo apt-get install -y /tmp/out/*.deb
       - name: Verify installed files
@@ -94,6 +98,49 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: deb-package
+          path: /tmp/out/*.deb
+
+  debian13:
+    name: Debian 13 package (deb)
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            build-essential cmake ninja-build pkg-config \
+            qt6-base-dev libpipewire-0.3-dev libfftw3-dev libsndfile1-dev \
+            nlohmann-json3-dev libgl-dev desktop-file-utils fontconfig fonts-dejavu-core
+      - name: Build and test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+      - name: Create package
+        run: |
+          cd build && cpack -G DEB
+          mkdir -p /tmp/out
+          for f in *.deb; do mv "$f" "${f%_amd64.deb}_debian13_amd64.deb"; done
+          cp *.deb /tmp/out/
+      - name: Install package
+        run: apt-get install -y /tmp/out/*.deb
+      - name: Verify installed files
+        run: |
+          test -x /usr/bin/v4wd
+          test -x /usr/bin/v4w-gui
+          test -f /usr/lib/systemd/user/v4w.service
+      - name: Validate desktop entry
+        run: desktop-file-validate /usr/share/applications/io.github.v4w4l.V4W4L.desktop
+      - name: Check runtime libraries
+        run: ldd /usr/bin/v4w-gui | (! grep 'not found')
+      - name: Remove package
+        run: apt-get remove -y v4w4l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debian13-package
           path: /tmp/out/*.deb
 
   rpm:
@@ -141,7 +188,7 @@ jobs:
 
   release:
     name: Attach packages to the release
-    needs: [arch, deb, rpm]
+    needs: [arch, deb, debian13, rpm]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

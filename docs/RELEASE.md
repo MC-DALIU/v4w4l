@@ -1,4 +1,4 @@
-# V4W4L 1.0.0-rc9 — 功能与限制
+# V4W4L 1.0.0-rc10 — 功能与限制
 
 > 日期：2026-12-26
 > 许可：GPL-3.0-only
@@ -31,7 +31,7 @@
 | CMake + CTest | ✅ | 15 项测试；干净克隆 0 警告、全部通过 |
 | systemd user unit | ✅ | `packaging/v4w.service.in` |
 | AUR | ⏸ 待上传 | `packaging/aur/v4w4l` 与 `v4w4l-git` 已本地实测（`makepkg` + 15/15 CTest）；AUR 新账号注册暂停，暂不上传 |
-| pacman / deb / rpm | ✅ 发布包 | 标签触发 CI 构建三种原生包并附到 release；pacman 包已在本机实装/卸载验证 |
+| pacman / deb / rpm | ✅ 发布包 | 标签触发 CI 构建 Arch / Ubuntu 24.04 / Debian 13 / Fedora 原生包并附到 release；Debian 13 与 Ubuntu 24.04 的 deb 分开构建（库包名不同） |
 | 与 V4W 的 ABX / 逐样本校准 | ❌ | 未做，因此不宣称复刻 |
 
 ## 应用级设置（不写入音效预设）
