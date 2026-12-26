@@ -35,7 +35,16 @@ ParameterControl::ParameterControl(double lo, double hi, double step, double def
     slider_ = new QSlider(Qt::Horizontal); slider_->setRange(0, int(std::lround((hi-lo)/step)));
     slider_->setMinimumWidth(100); slider_->setFocusPolicy(Qt::StrongFocus);
     spin_ = new QDoubleSpinBox; spin_->setRange(lo,hi); spin_->setSingleStep(step);
-    spin_->setDecimals(step >= 1 ? 0 : step >= .1 ? 1 : 2); spin_->setSuffix(unit); spin_->setKeyboardTracking(false);
+    // Derive displayed decimals from the step so debug-style steps such as
+    // 0.0001 or 0.001 keep full precision (ordinary UI steps are unchanged:
+    // 1 -> 0, 0.1 -> 1, 0.01 -> 2 decimals).
+    int decimals = 0;
+    double scaled = step;
+    while (decimals < 6 && std::abs(scaled - std::round(scaled)) > 1e-9) {
+        scaled *= 10.0;
+        ++decimals;
+    }
+    spin_->setDecimals(decimals); spin_->setSuffix(unit); spin_->setKeyboardTracking(false);
     spin_->setMinimumWidth(102); spin_->setAlignment(Qt::AlignRight);
     auto *reset = new QPushButton("↺"); reset->setFixedWidth(30); reset->setToolTip(QString("重置为 %1%2").arg(def).arg(unit));
     row->addWidget(slider_,1); row->addWidget(spin_); row->addWidget(reset);

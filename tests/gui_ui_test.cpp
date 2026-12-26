@@ -23,6 +23,7 @@
 #include <QJsonObject>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QSlider>
 #include <QScrollArea>
 #include <QStackedWidget>
 #include <QScrollBar>
@@ -638,6 +639,44 @@ private slots:
         window.previewState(withDebug);
         QCOMPARE(dialog->currentDebug().value("eq_q").toDouble(), 2.75);
         QCOMPARE(dialog->currentDebug().value("limiter_release_ms").toDouble(), 42.0);
+
+        // Each debug field now uses ParameterControl: a slider for coarse jumps
+        // plus an editable spin box. Dragging the slider must reach the range
+        // ends in one move.
+        auto *eqControl=dynamic_cast<ParameterControl *>(dialog->findChild<QWidget *>("debug_eq_q"));
+        QVERIFY(eqControl);
+        auto *slider=eqControl->findChild<QSlider *>();
+        QVERIFY(slider);
+        slider->setValue(slider->maximum());
+        QCOMPARE(dialog->currentDebug().value("eq_q").toDouble(), 12.0);
+        slider->setValue(slider->minimum());
+        QCOMPARE(dialog->currentDebug().value("eq_q").toDouble(), 0.3);
+
+        // While the user is typing, a 1 Hz state push must not snap the value
+        // back before the edit has been committed.
+        auto *spin=eqControl->findChild<QDoubleSpinBox *>();
+        QVERIFY(spin);
+        spin->setFocus();
+        QCoreApplication::processEvents();
+        spin->selectAll();
+        QTest::keyClicks(spin, "2.75");
+        QCoreApplication::processEvents();
+        QVERIFY(eqControl->editing());
+        // keyboardTracking is off: the typed text is not committed until Enter,
+        // but a state push arriving meanwhile must leave the text alone.
+        QVERIFY2(spin->text().contains("2.75"), qPrintable(spin->text()));
+        QJsonObject pushed{{"eq_q", 1.0}};
+        auto pushedState=state(); pushedState.insert("debug", pushed);
+        window.previewState(pushedState);
+        QVERIFY2(spin->text().contains("2.75"), qPrintable(spin->text()));
+        QTest::keyClick(spin, Qt::Key_Return);
+        QCoreApplication::processEvents();
+        QCOMPARE(spin->value(), 2.75);
+        spin->clearFocus();
+        QCoreApplication::processEvents();
+        window.previewState(withDebug);
+        QCOMPARE(window.findChild<DebugDialog *>()->currentDebug().value("eq_q").toDouble(), 2.75);
+
         // The debug dialog can also be opened directly (the --debug flag path).
         MainWindow other(false);
         other.openDebugConsole();

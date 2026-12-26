@@ -2,8 +2,8 @@
 // Copyright (C) 2026 V4W4L contributors
 #include "DebugDialog.h"
 #include "DaemonClient.h"
+#include "ParameterControl.h"
 #include "core/DebugParams.h"
-#include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QJsonDocument>
@@ -11,33 +11,20 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
-#include <QSignalBlocker>
 #include <QTabWidget>
 #include <QVBoxLayout>
-#include <cmath>
 
 namespace v4w::gui {
-namespace {
-int decimalsFor(float step) {
-    int decimals = 0;
-    double scaled = step;
-    while (decimals < 6 && std::abs(scaled - std::round(scaled)) > 1e-9) {
-        scaled *= 10.0;
-        ++decimals;
-    }
-    return decimals;
-}
-}  // namespace
-
 DebugDialog::DebugDialog(DaemonClient *client, QWidget *parent)
     : QDialog(parent), client_(client) {
     setObjectName("debugDialog");
     setWindowTitle("V4W4L · 调试控制台");
-    resize(760, 640);
+    resize(820, 660);
     auto *root = new QVBoxLayout(this);
 
     auto *intro = new QLabel("调试模式：以下为效果算法内部参数，仅供实验与排查；它们不属于预设，"
-                             "也不会随音效文件保存。改动只影响本机，重启后仍保留（state.json）。");
+                             "也不会随音效文件保存。拖动滑块可快速大范围试验，右侧输入框可直接键入精确值"
+                             "（回车或离开输入框后生效），↺ 恢复该参数默认值。改动立即作用于正在处理的音频。");
     intro->setWordWrap(true);
     root->addWidget(intro);
 
@@ -45,7 +32,7 @@ DebugDialog::DebugDialog(DaemonClient *client, QWidget *parent)
     root->addWidget(tabs, 1);
 
     for (const auto &spec : v4w::kDebugSpecs) {
-        QString group = QString::fromUtf8(spec.group);
+        const QString group = QString::fromUtf8(spec.group);
         if (!groups_.contains(group)) groups_ << group;
     }
     for (const auto &group : groups_) {
@@ -63,19 +50,17 @@ DebugDialog::DebugDialog(DaemonClient *client, QWidget *parent)
         form->setRowWrapPolicy(QFormLayout::WrapLongRows);
         for (const auto &spec : v4w::kDebugSpecs) {
             if (QString::fromUtf8(spec.group) != group) continue;
-            auto *spin = new QDoubleSpinBox;
-            spin->setObjectName(QString("debug_") + spec.key);
-            spin->setRange(spec.min, spec.max);
-            spin->setDecimals(decimalsFor(spec.step));
-            spin->setSingleStep(spec.step);
-            spin->setValue(spec.def);
-            spin->setKeyboardTracking(false);
-            spin->setToolTip(QString::fromUtf8(spec.tip));
-            spins_.insert(QString::fromLatin1(spec.key), spin);
-            form->addRow(QString::fromUtf8(spec.label), spin);
-            connect(spin, &QDoubleSpinBox::valueChanged, this, [this](double) {
+            auto *control = new ParameterControl(spec.min, spec.max, spec.step, spec.def, QString());
+            const QString key = QString::fromLatin1(spec.key);
+            control->setObjectName("debug_" + key);
+            control->setToolTip(QString::fromUtf8(spec.tip) +
+                                "\n范围 " + QString::number(spec.min) + " … " + QString::number(spec.max) +
+                                "，默认 " + QString::number(spec.def));
+            controls_.insert(key, control);
+            form->addRow(QString::fromUtf8(spec.label), control);
+            control->onChanged = [this](double) {
                 if (!updating_) sendCurrent();
-            });
+            };
         }
         scroll->setWidget(formHost);
         pageLayout->addWidget(scroll, 1);
@@ -120,6 +105,13 @@ DebugDialog::DebugDialog(DaemonClient *client, QWidget *parent)
     connect(resetAllButton, &QPushButton::clicked, this, &DebugDialog::resetAll);
     connect(close, &QPushButton::clicked, this, &QDialog::close);
 
+    // Enter in a spin box must commit the typed value, not activate some
+    // auto-default button of the dialog (which would reset or close it).
+    for (auto *button : findChildren<QPushButton *>()) {
+        button->setAutoDefault(false);
+        button->setDefault(false);
+    }
+
     fillJsonFromSpins();
 }
 
@@ -127,9 +119,12 @@ void DebugDialog::applyState(const QJsonObject &state) {
     const QJsonObject debug = state.value("debug").toObject();
     if (debug.isEmpty()) return;
     updating_ = true;
-    for (auto it = spins_.begin(); it != spins_.end(); ++it) {
+    for (auto it = controls_.begin(); it != controls_.end(); ++it) {
         if (!debug.contains(it.key())) continue;
-        QSignalBlocker block(it.value());
+        // Never overwrite a control the user is dragging or typing into: the
+        // 1 Hz state push would otherwise snap a typed value back before the
+        // edit was committed. It catches up as soon as editing stops.
+        if (it.value()->editing()) continue;
         it.value()->setValue(debug.value(it.key()).toDouble(it.value()->value()));
     }
     updating_ = false;
@@ -139,8 +134,9 @@ void DebugDialog::applyState(const QJsonObject &state) {
 QJsonObject DebugDialog::currentDebug() const {
     QJsonObject out;
     for (const auto &spec : v4w::kDebugSpecs) {
-        if (auto *spin = spins_.value(QString::fromLatin1(spec.key)))
-            out.insert(QString::fromLatin1(spec.key), spin->value());
+        const QString key = QString::fromLatin1(spec.key);
+        if (auto *control = controls_.value(key))
+            out.insert(key, control->value());
     }
     return out;
 }
@@ -148,7 +144,7 @@ QJsonObject DebugDialog::currentDebug() const {
 void DebugDialog::sendCurrent() {
     if (!client_) return;
     if (!client_->synchronized()) {
-        if (status_) status_->setText("控制端尚未同步，改动没有提交；稍后会自动同步，再拖动一次即可。");
+        if (status_) status_->setText("控制端尚未同步，改动没有提交；稍后会自动同步，再调整一次即可。");
         return;
     }
     client_->patch("debug", currentDebug());
@@ -187,9 +183,8 @@ void DebugDialog::resetGroup(const QString &group) {
     updating_ = true;
     for (const auto &spec : v4w::kDebugSpecs) {
         if (QString::fromUtf8(spec.group) != group) continue;
-        if (auto *spin = spins_.value(QString::fromLatin1(spec.key))) {
-            QSignalBlocker block(spin);
-            spin->setValue(spec.def);
+        if (auto *control = controls_.value(QString::fromLatin1(spec.key))) {
+            control->setValue(spec.def);
         }
     }
     updating_ = false;
@@ -199,9 +194,8 @@ void DebugDialog::resetGroup(const QString &group) {
 void DebugDialog::resetAll() {
     updating_ = true;
     for (const auto &spec : v4w::kDebugSpecs) {
-        if (auto *spin = spins_.value(QString::fromLatin1(spec.key))) {
-            QSignalBlocker block(spin);
-            spin->setValue(spec.def);
+        if (auto *control = controls_.value(QString::fromLatin1(spec.key))) {
+            control->setValue(spec.def);
         }
     }
     updating_ = false;

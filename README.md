@@ -8,7 +8,7 @@ A native Linux reimplementation of the **playback-side DSP** of ViPER4Windows 1.
 running as a PipeWire filter with a Qt6 control panel. 2-channel only, `.vpf` and
 `.irs` compatible, GPL-3.0-only.
 
-Current release: **1.0.0-rc8** — see [Releases](https://github.com/MC-DALIU/v4w4l/releases).
+Current release: **1.0.0-rc9** — see [Releases](https://github.com/MC-DALIU/v4w4l/releases).
 
 ![V4W4L control panel, equalizer page](docs/assets/app-eq-light.png)
 
@@ -103,9 +103,9 @@ Every tagged release ships native packages built in CI (`.github/workflows/packa
 | rpm | `v4w4l-<version>-1.x86_64.rpm` | Fedora container |
 
 ```bash
-sudo pacman -U v4w4l-1.0.0rc8-1-x86_64.pkg.tar.zst   # Arch
-sudo apt install ./v4w4l_1.0.0.rc8_amd64.deb          # Debian/Ubuntu
-sudo dnf install ./v4w4l-1.0.0rc8-1.x86_64.rpm       # Fedora
+sudo pacman -U v4w4l-1.0.0rc9-1-x86_64.pkg.tar.zst   # Arch
+sudo apt install ./v4w4l_1.0.0.rc9_amd64.deb          # Debian/Ubuntu
+sudo dnf install ./v4w4l-1.0.0rc9-1.x86_64.rpm       # Fedora
 systemctl --user daemon-reload && systemctl --user enable --now v4w.service
 ```
 
@@ -138,8 +138,11 @@ the rpm is built on current Fedora. The packages install the same files as
 - **Debug console**: `v4w-gui --debug` (or seven quick clicks on the version
   label on the About page) opens a window with the internal DSP constants
   (EQ Q, clarity curves, reverb/VHE/Cure+/Tube internals, limiter release and
-  margin, …) and a raw JSON patch box. These values are app-level: saved in
-  `state.json`, never written into presets, and kept by reset.
+  margin, …) and a raw JSON patch box. Each field has a slider for fast coarse
+  sweeps plus a spin box for exact keyboard input. Changes are applied to the
+  running audio chain on the next processing block (hot reload, no restart).
+  These values are app-level: saved in `state.json`, never written into
+  presets, and kept by reset.
 
 ## Build and test
 
