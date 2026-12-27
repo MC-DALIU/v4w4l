@@ -91,6 +91,12 @@ int main() {
     // 5) bass low-shelf should boost 60 Hz.
     {
         v4w::Params p;
+        // Use the reference bass calibration so the test verifies the
+        // low-shelf path regardless of the tuned defaults.
+        p.debug.bass_f0_base = 72.4f;
+        p.debug.bass_shelf_gain_db = 9.7f;
+        p.debug.bass_q_natural = 1.75f;
+        p.debug.bass_pure_gain_mul = 1.3f;
         p.bass_enabled = true;
         p.bass_mode = 0;
         p.bass_spk = 40;

@@ -75,7 +75,7 @@ int main() {
     using namespace v4w::eq;
     static_assert(kBandCount == 18);
     static_assert(kDefaultSampleRate == 48000.0);
-    static_assert(kDefaultQ == 4.0);
+    static_assert(kDefaultQ == 6.0);
     static_assert(v4w::kEqFreqs == kCenterFrequenciesHz);
 
     {
@@ -206,11 +206,11 @@ int main() {
         check(max_error < 0.02, "shared response matches processed sines at 18 centers and between bands");
         std::printf("  maximum response discrepancy: %.9f dB\n", max_error);
 
-        // Construction alone has the same 48 kHz/Q4 defaults as the preview.
+        // Construction alone has the same 48 kHz/Q6 defaults as the preview.
         v4w::DspChain default_chain;
         const double default_error = std::abs(measure_db(default_chain, p, 880) -
                                                response_db(880, p.eq_gain));
-        check(default_error < 0.02, "constructed DSP defaults match 48 kHz / Q4 preview");
+        check(default_error < 0.02, "constructed DSP defaults match 48 kHz / Q6 preview");
 
         v4w::DspChain resampled;
         resampled.set_sample_rate(48000);

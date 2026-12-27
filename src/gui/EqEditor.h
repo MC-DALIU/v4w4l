@@ -16,6 +16,8 @@ public:
     void setGains(const eq::Gains &gains);
     void applyUserGains(const eq::Gains &gains, const QString &label = "EQ 预设");
     void setSampleRate(double sampleRate);
+    // Match the drawn response to the daemon debug parameter eq_q.
+    void setResponseQ(double q);
     void setActive(bool enabled, bool bypass);
     void saveComparisonPoint();
     void compareA();
@@ -32,6 +34,7 @@ private:
     void commit(const eq::Gains &before, const QString &label);
     eq::Gains gains_{},comparisonA_{},comparisonB_{};
     bool comparisonInitialized_=false,comparingA_=false;
+    double responseQ_=eq::kDefaultQ;
     QUndoStack history_;
     EqPlot *plot_;
     QComboBox *band_;

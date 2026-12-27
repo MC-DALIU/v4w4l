@@ -18,8 +18,9 @@ inline constexpr std::array<float, kBandCount> kCenterFrequenciesHz = {
     65, 93, 131, 185, 262, 370, 523, 740, 1000, 1500,
     2100, 3000, 4200, 6000, 8400, 11800, 16700, 20000};
 inline constexpr double kDefaultSampleRate = 48000.0;
-// Calibrated from the pink-noise band-8 capture (2026-11-16).
-inline constexpr double kDefaultQ = 4.0;
+// Default EQ Q matches v4w::DebugTuning::eq_q (kept in sync; the baked tuning
+// uses 6.0). Historically calibrated from the pink-noise band-8 capture.
+inline constexpr double kDefaultQ = 6.0;
 inline constexpr double kMinEffectiveGainDb = -60.0;
 inline constexpr double kMaxEffectiveGainDb = 13.0;
 inline constexpr double kPi = 3.141592653589793238462643383279502884;

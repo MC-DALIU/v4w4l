@@ -553,6 +553,10 @@ void MainWindow::applyState(const QJsonObject &o) {
         .arg(o.contains("process_quantum")?QString::number(o.value("process_quantum").toInt()):QString("—"))
         .arg(o.contains("quantum")?QString::number(o.value("quantum").toInt()):QString("—")));
     routeStatus_->setToolTip(QString("daemon 读到 PipeWire 连线：输入 %1 / 输出 %2。这只表示图中存在连线，程序不会录音回传，因此不能证明扬声器真的在发声。").arg(o.value("input_linked").toBool()?"已连接":"未连接",o.value("output_linked").toBool()?"已连接":"未连接"));
+    if(o.contains("debug")) {
+        const QJsonObject dbg=o.value("debug").toObject();
+        if(dbg.contains("eq_q")&&eq_) eq_->setResponseQ(dbg.value("eq_q").toDouble());
+    }
     if(o.contains("sample_rate"))meterSampleRate_=o.value("sample_rate").toDouble();
     if(o.contains("output_ceiling_db"))outputMeter_->setLimitDb(o.value("output_ceiling_db").toDouble());
     outputMeter_->setLimitEnabled(o.value("output_safety_enabled").toBool(true));

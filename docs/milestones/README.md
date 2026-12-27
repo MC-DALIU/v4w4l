@@ -79,6 +79,7 @@ M<阶段>-<两位序号>-<英文短名>.md
 | M4-38 | 调试控制台（内部 DSP 参数、7 连击与 --debug） | done | 2026-12-25 | [M4-38-debug-console.md](M4-38-debug-console.md) |
 | M4-39 | 调试控制台滑块与键盘输入修复（热加载说明） | done | 2026-12-26 | [M4-39-debug-controls-usability.md](M4-39-debug-controls-usability.md) |
 | M4-40 | Debian 13 独立 deb 包（修复 t64 依赖名） | done | 2026-12-26 | [M4-40-debian13-deb.md](M4-40-debian13-deb.md) |
+| M4-41 | 固化 2026-12-27 内部调音默认值 | done | 2026-12-27 | [M4-41-baked-tuning-defaults.md](M4-41-baked-tuning-defaults.md) |
 
 > 新增里程碑时，复制 [`TEMPLATE.md`](TEMPLATE.md) 并更新上表。
 

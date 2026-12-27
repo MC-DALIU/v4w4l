@@ -56,7 +56,7 @@ protected:
             p.setPen(text); p.drawText(QRectF(x(f)-22,r.bottom()+6,44,18),Qt::AlignCenter,frequency(f));
         }
         p.save(); p.setClipRect(r);
-        const auto coeff=eq::coefficients_from_linear_gains(editor_->gains_,sampleRate_);
+        const auto coeff=eq::coefficients_from_linear_gains(editor_->gains_,sampleRate_,editor_->responseQ_);
         QPainterPath response;
         for(int i=0;i<=480;++i) {
             const double f=20*std::pow(1000.,i/480.);
@@ -159,6 +159,12 @@ void EqEditor::updateSelection() {
 }
 void EqEditor::setActive(bool enabled,bool bypass){plot_->enabled_=enabled;plot_->bypass_=bypass;plot_->update();}
 void EqEditor::setSampleRate(double rate) { if(rate>0){plot_->sampleRate_=rate;plot_->update();} }
+
+void EqEditor::setResponseQ(double q) {
+    if (!(q > 0.0) || q == responseQ_) return;
+    responseQ_ = q;
+    if (plot_) plot_->update();
+}
 void EqEditor::undo(){history_.undo();} void EqEditor::redo(){history_.redo();}
 bool EqEditor::editing()const{return plot_->dragging_||value_->hasFocus()||value_->isAncestorOf(QApplication::focusWidget());}
 int EqEditor::selectedBand()const{return plot_->selected_;}

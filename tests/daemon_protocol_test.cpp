@@ -244,7 +244,7 @@ int main() {
 
         // Debug tuning: app-level internal parameters, visible in get and
         // reachable from RT capture_params but never part of presets or reset.
-        require(initial.contains("debug") && std::abs(initial["debug"].value("eq_q", 0.0) - 4.0) < 1e-6,
+        require(initial.contains("debug") && std::abs(initial["debug"].value("eq_q", 0.0) - 6.0) < 1e-6,
                 "get lacks default debug tuning");
         require(client.request({{"cmd", "set"}, {"debug", {{"eq_q", 2.25}, {"tube_drive", 2.5}}}})
                     .value("ok", false), "debug patch rejected");

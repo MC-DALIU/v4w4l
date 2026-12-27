@@ -72,5 +72,21 @@ int main() {
         const Json cleaned = v4w::control::effects_document(old);
         check(!cleaned.contains("debug"), "effects document strips debug tuning");
     }
+    {
+        // The baked tuning defaults (2026-12-27 user set). Keep this in sync
+        // with DebugParams.h so an accidental edit cannot silently drift.
+        const v4w::DebugTuning d;
+        auto near=[](float a,float b){return std::abs(a-b)<1e-5f;};
+        check(near(d.eq_q,6.0f) && near(d.bass_f0_base,170.0f) &&
+              near(d.bass_f0_exp,1.3f) && near(d.bass_shelf_gain_db,0.2f) &&
+              near(d.bass_pure_gain_mul,2.7f) && near(d.bass_q_natural,1.45f) &&
+              near(d.bass_pure_freq_mul,0.4f) && near(d.bass_pure_lp_hz,170.0f) &&
+              near(d.bass_pure_hf_hz,750.0f) && near(d.bass_pure_hf_gain_db,-12.0f) &&
+              near(d.bass_pure_harmonics,0.34f) && near(d.bass_pure_drive,0.5f) &&
+              near(d.clarity_gain_scale,1.95f) && near(d.clarity_xh_q,1.8f) &&
+              near(d.clarity_xh_gain_mul,1.4f) && near(d.tube_bias,0.25f) &&
+              near(d.tube_trim,0.53f),
+              "baked debug tuning defaults match the 2026-12-27 set");
+    }
     return failures ? 1 : 0;
 }

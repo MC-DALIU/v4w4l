@@ -196,6 +196,13 @@ int main() {
         //    asymptotic shelf gain (9.7 dB) and corner (72.4 Hz).
         {
             v4w::Params p;
+            // Keep the measured-reference calibration test independent of the
+            // baked-in defaults (which are tuned differently now).
+            p.debug.bass_f0_base = 72.4f;
+            p.debug.bass_f0_exp = 0.6f;
+            p.debug.bass_shelf_gain_db = 9.7f;
+            p.debug.bass_q_natural = 1.75f;
+            p.debug.bass_pure_gain_mul = 1.3f;
             p.bass_enabled = true;
             p.bass_mode = 0;
             p.bass_spk = 40;

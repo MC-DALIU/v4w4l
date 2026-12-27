@@ -107,7 +107,12 @@ int main() {
             const Buffer dry_l = ref_l;
             render(base_params(), ref_l, ref_r);
             Buffer wet_l, wet_r; stereo_tone(wet_l, wet_r, .30, 220, 220);
-            auto p = base_params(); p.tube_enabled = true; render(p, wet_l, wet_r);
+            // Level-neutrality is a property of the Tube stage shape; pin the
+            // reference bias/trim so the test does not depend on the baked
+            // default tone colour (which intentionally lowers output).
+            auto p = base_params(); p.tube_enabled = true;
+            p.debug.tube_bias = 0.15f; p.debug.tube_trim = 0.62f;
+            render(p, wet_l, wet_r);
             const double delta = 20 * std::log10(rms(wet_l) / rms(ref_l));
             const double distortion = thd(wet_l, 220);
             std::printf("tube: level %+.2f dB, THD %.2f%%\n", delta, 100 * distortion);
@@ -116,7 +121,9 @@ int main() {
             Buffer quiet_l, quiet_r; stereo_tone(quiet_l, quiet_r, .05, 220, 220);
             Buffer quiet_ref_l = quiet_l, quiet_ref_r = quiet_r;
             render(base_params(), quiet_ref_l, quiet_ref_r);
-            auto qp = base_params(); qp.tube_enabled = true; render(qp, quiet_l, quiet_r);
+            auto qp = base_params(); qp.tube_enabled = true;
+            qp.debug.tube_bias = 0.15f; qp.debug.tube_trim = 0.62f;
+            render(qp, quiet_l, quiet_r);
             check(std::abs(20 * std::log10(rms(quiet_l) / rms(quiet_ref_l))) < .6,
                   "tube does not just raise the level at low input");
         }
