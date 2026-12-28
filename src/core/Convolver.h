@@ -176,19 +176,50 @@ public:
     }
 
 private:
+    // Band-limited windowed-sinc resampling for impulse responses. A causal
+    // window truncates the pre-ringing of the first tap, so the result is
+    // gain-normalised (DC sum for normal IRs, energy for zero-sum IRs) to keep
+    // the convolution level identical at every sample rate.
     static std::vector<float> resample_linear(const std::vector<float> &in, double src, double dst) {
         if (in.empty() || src <= 0 || dst <= 0) return in;
         if (std::abs(src - dst) < 0.5) return in;
         const double ratio = dst / src;
         const size_t n = static_cast<size_t>(std::ceil(in.size() * ratio));
-        std::vector<float> out(n);
+        std::vector<float> out(n, 0.0f);
+        const double cutoff = std::min(1.0, ratio);
+        const int half = 16;
+        const double radius = half / cutoff;
+        constexpr double pi = 3.14159265358979323846;
         for (size_t i = 0; i < n; ++i) {
-            const double pos = i / ratio;
-            const size_t i0 = static_cast<size_t>(pos);
-            const size_t i1 = std::min(i0 + 1, in.size() - 1);
-            const double f = pos - i0;
-            out[i] = static_cast<float>(in[i0] * (1.0 - f) + in[i1] * f);
+            const double t = static_cast<double>(i) / ratio;
+            const long center = static_cast<long>(std::floor(t));
+            const int span = static_cast<int>(std::ceil(radius));
+            double sum = 0.0;
+            for (long k = center - span; k <= center + span; ++k) {
+                if (k < 0 || k >= static_cast<long>(in.size())) continue;
+                const double x = t - static_cast<double>(k);
+                if (std::abs(x) > radius) continue;
+                const double arg = pi * cutoff * x;
+                const double sinc = std::abs(x) < 1e-12 ? 1.0 : std::sin(arg) / arg;
+                const double w = 0.42 + 0.5 * std::cos(pi * x / radius) +
+                                 0.08 * std::cos(2.0 * pi * x / radius);
+                sum += static_cast<double>(in[static_cast<size_t>(k)]) * cutoff * sinc * w;
+            }
+            out[i] = static_cast<float>(sum);
         }
+        double input_sum = 0.0, output_sum = 0.0;
+        for (float v : in) input_sum += v;
+        for (float v : out) output_sum += v;
+        double scale = 1.0;
+        if (std::abs(input_sum) > 1e-6 && std::abs(output_sum) > 1e-12) {
+            scale = input_sum / output_sum;
+        } else {
+            double input_energy = 0.0, output_energy = 0.0;
+            for (float v : in) input_energy += static_cast<double>(v) * v;
+            for (float v : out) output_energy += static_cast<double>(v) * v;
+            if (output_energy > 1e-18) scale = std::sqrt(input_energy / output_energy);
+        }
+        for (float &v : out) v = static_cast<float>(v * scale);
         return out;
     }
 

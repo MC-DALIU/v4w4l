@@ -4,6 +4,9 @@
 #include "core/Convolver.h"
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <unistd.h>
+#include <sndfile.h>
 
 int main() {
     const int sr = 48000;
@@ -21,5 +24,42 @@ int main() {
     double peak = 0;
     for (int i = 1000; i < n; ++i) peak = std::max(peak, std::fabs(static_cast<double>(out[i])));
     std::printf("conv peak=%.4f %s\n", peak, peak > 0.05 ? "PASS" : "FAIL");
-    return peak > 0.05 ? 0 : 1;
+    if (!(peak > 0.05)) return 1;
+
+    // Resampling an IR to a higher rate must preserve convolution gain. A
+    // 48 kHz IR loaded at 96/384 kHz previously gained 6/18 dB and clipped.
+    const std::string wav = "/tmp/v4w-conv-rate-" + std::to_string(getpid()) + ".wav";
+    {
+        SF_INFO info{};
+        info.samplerate = 48000; info.channels = 1; info.format = SF_FORMAT_WAV | SF_FORMAT_FLOAT;
+        SNDFILE *f = sf_open(wav.c_str(), SFM_WRITE, &info);
+        if (!f) return 1;
+        std::vector<float> taps(200, 0.0f);
+        taps[0] = 1.0f; taps[100] = 0.35f;
+        sf_writef_float(f, taps.data(), static_cast<sf_count_t>(taps.size()));
+        sf_close(f);
+    }
+    double reference = 0.0;
+    bool rate_ok = true;
+    for (double rate : {48000.0, 96000.0, 384000.0}) {
+        v4w::StereoConvolver conv;
+        if (!conv.load_wav(wav, rate, 1.0f)) { rate_ok = false; break; }
+        const int frames = static_cast<int>(rate);
+        std::vector<float> l(frames), r(frames);
+        for (int i = 0; i < frames; ++i) {
+            l[i] = r[i] = static_cast<float>(0.1 * std::sin(2.0 * M_PI * 1000.0 * i / rate));
+        }
+        conv.process(l.data(), r.data(), static_cast<uint32_t>(frames));
+        double sum = 0.0; int count = 0;
+        for (int i = frames / 2; i < frames; ++i) { sum += l[i] * l[i]; ++count; }
+        const double rms = std::sqrt(sum / count);
+        if (rate == 48000.0) reference = rms;
+        const double ratio = reference > 0 ? rms / reference : 0.0;
+        std::printf("conv rate %.0f rms=%.5f ratio=%.3f %s\n", rate, rms, ratio,
+                    std::abs(ratio - 1.0) < 0.08 ? "PASS" : "FAIL");
+        if (std::abs(ratio - 1.0) >= 0.08) rate_ok = false;
+    }
+    std::remove(wav.c_str());
+    if (!rate_ok) return 1;
+    return 0;
 }
