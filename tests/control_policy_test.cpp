@@ -54,6 +54,13 @@ int main() {
     check(!accepts({{"format", "v4w4l-eq-preset"}, {"version", 1}}, true), "EQ-only file rejected by global loader");
     check(!accepts({{"format", "v4w4l-preset"}, {"version", 99}}, true), "future version rejected");
     check(!accepts({{"format", "v4w4l-preset"}, {"version", 2}}, true), "v2 requires effects scope");
+    check(accepts({{"sample_rate", 96000}}, false), "supported sample rate accepted");
+    check(accepts({{"sample_rate", 44100}}, false) && accepts({{"sample_rate", 384000}}, false), "full rate list accepted");
+    check(!accepts({{"sample_rate", 12345}}, false), "unsupported sample rate rejected");
+    check(!accepts({{"sample_rate", 96000.5}}, false), "fractional sample rate rejected");
+    check(accepts({{"output_format", "AUTO"}}, false) && accepts({{"output_format", "S24LE"}}, false), "output formats accepted");
+    check(!accepts({{"output_format", "S48LE"}}, false), "unknown output format rejected");
+    check(!accepts({{"output_format", 24}}, false), "output format must be a string");
     // Debug tuning: a nested object of known, finite, bounded internal values.
     check(accepts({{"debug", {{"eq_q", 2.5}, {"limiter_release_ms", 50.0}}}}, false), "valid debug patch accepted");
     check(!accepts({{"debug", {{"nope", 1.0}}}}, false), "unknown debug parameter rejected");
@@ -71,6 +78,18 @@ int main() {
         Json old = {{"pre", 0.5}, {"debug", {{"eq_q", 3.0}}}};
         const Json cleaned = v4w::control::effects_document(old);
         check(!cleaned.contains("debug"), "effects document strips debug tuning");
+    }
+    {
+        Json stateWithOutput = out; stateWithOutput["format"] = "v4w4l-state"; stateWithOutput.erase("scope");
+        stateWithOutput["sample_rate"] = 96000; stateWithOutput["output_format"] = "S24LE";
+        check(accepts(stateWithOutput, true), "saved state may carry sample rate and output format");
+        Json presetWithOutput = out; presetWithOutput["sample_rate"] = 96000;
+        check(!accepts(presetWithOutput, true), "effects preset may not carry a sample rate");
+        Json presetWithFormat = out; presetWithFormat["output_format"] = "S24LE";
+        check(!accepts(presetWithFormat, true), "effects preset may not carry an output format");
+        Json old = {{"pre", 0.5}, {"sample_rate", 96000}, {"output_format", "S24LE"}};
+        const Json cleaned = v4w::control::effects_document(old);
+        check(!cleaned.contains("sample_rate") && !cleaned.contains("output_format"), "effects document strips output settings");
     }
     {
         // The baked tuning defaults (2026-12-27 user set). Keep this in sync

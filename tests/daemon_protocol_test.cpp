@@ -242,6 +242,53 @@ int main() {
         const auto without_other_dsp = client.request({{"cmd", "get"}});
         require(!without_other_dsp.value("other_dsp_active", true), "get kept stale other DSP flag");
 
+        // High-quality output settings: sample_rate is a restart-required
+        // engine setting; output_format is applied live to the ALSA sink.
+        {
+            require(initial.contains("sample_rate") && initial.value("sample_rate", 0) == 48000 &&
+                        initial.value("configured_sample_rate", 0) == 48000,
+                    "initial sample rate fields");
+            require(initial.value("output_format", "") == std::string("AUTO"), "initial output format");
+            require(initial.value("output_latency_frames", 0) == 192, "initial limiter latency frames");
+            auto sr = client.request({{"cmd", "set"}, {"sample_rate", 96000}});
+            require(sr.value("ok", false) && sr.value("restart_required", false), "sample rate set should request restart");
+            auto sr_state = client.request({{"cmd", "get"}});
+            require(sr_state.value("configured_sample_rate", 0) == 96000 && sr_state.value("sample_rate", 0) == 48000,
+                    "configured/active sample rate after set");
+            require(!client.request({{"cmd", "set"}, {"sample_rate", 12345}}).value("ok", true),
+                    "unsupported sample rate accepted");
+            require(client.request({{"cmd", "set"}, {"output_format", "S24LE"}}).value("ok", false),
+                    "output format set rejected");
+            require(client.request({{"cmd", "get"}}).value("output_format", "") == std::string("S24LE"),
+                    "output format not round-tripped");
+            require(!client.request({{"cmd", "set"}, {"output_format", "S48LE"}}).value("ok", true),
+                    "unknown output format accepted");
+            require(client.request({{"cmd", "reset"}}).value("ok", false), "reset after output settings");
+            auto after_output_reset = client.request({{"cmd", "get"}});
+            require(after_output_reset.value("configured_sample_rate", 0) == 96000 &&
+                        after_output_reset.value("output_format", "") == std::string("S24LE"),
+                    "reset changed output settings");
+            const std::string state_file = std::string(directory) + "/v4w/state.json";
+            require(client.request({{"cmd", "set"}, {"sample_rate", 88200}}).value("ok", false), "save output state");
+            std::ifstream state_input(state_file);
+            require(state_input.good(), "state.json missing after output settings");
+            auto saved_output = json::parse(state_input);
+            require(saved_output.value("sample_rate", 0) == 88200 &&
+                        saved_output.value("output_format", "") == std::string("S24LE"),
+                    "state.json did not persist output settings");
+            // A preset carrying these app-level fields must not change them.
+            const std::string output_preset = std::string(directory) + "/output-fields.json";
+            { std::ofstream file(output_preset);
+              file << json{{"format", "v4w4l-preset"}, {"version", 2}, {"scope", "effects"},
+                           {"pre", 0.4}, {"sample_rate", 192000}, {"output_format", "S16LE"}}; }
+            require(client.request({{"cmd", "load_json"}, {"path", output_preset}}).value("ok", false),
+                    "preset with app-level output fields should load (fields ignored)");
+            auto unchanged = client.request({{"cmd", "get"}});
+            require(unchanged.value("configured_sample_rate", 0) == 88200 &&
+                        unchanged.value("output_format", "") == std::string("S24LE"),
+                    "preset changed output settings");
+        }
+
         // Debug tuning: app-level internal parameters, visible in get and
         // reachable from RT capture_params but never part of presets or reset.
         require(initial.contains("debug") && std::abs(initial["debug"].value("eq_q", 0.0) - 6.0) < 1e-6,

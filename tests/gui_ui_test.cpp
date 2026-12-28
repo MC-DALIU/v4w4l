@@ -616,6 +616,29 @@ private slots:
         window.previewState(withoutDsp);
         QVERIFY(banner->isHidden());
     }
+    void outputSettingsReflectState() {
+        MainWindow window(false);
+        auto *rate=window.findChild<QComboBox *>("sampleRate");
+        auto *format=window.findChild<QComboBox *>("outputFormat");
+        QVERIFY(rate&&format);
+        QCOMPARE(rate->count(),8);
+        QCOMPARE(format->currentData().toString(),QString("AUTO"));
+        auto s=state();
+        s.insert("sample_rate",48000);
+        s.insert("configured_sample_rate",96000);
+        s.insert("output_format","S24LE");
+        window.previewState(s);
+        QCOMPARE(rate->currentData().toInt(),96000);
+        auto *rateStatus=window.findChild<QLabel *>("sampleRateStatus");
+        // The status label has no object name in the page builder; check any
+        // visible label mentioning the pending rate instead.
+        bool found=false;
+        for(auto *label:window.findChildren<QLabel *>())
+            if(label->text().contains("已保存 96000 Hz")&&label->text().contains("需重启后端生效"))found=true;
+        QVERIFY(found);
+        QCOMPARE(format->currentData().toString(),QString("S24LE"));
+        Q_UNUSED(rateStatus);
+    }
     void debugConsoleUnlocksBySevenClicksAndShowsState() {
         MainWindow window(false);
         window.show();

@@ -247,6 +247,40 @@ void MainWindow::registerVersionClick() {
     }
 }
 
+void MainWindow::refreshOutputFormats() {
+    if(!client_.synchronized())return;
+    client_.command({{"cmd","output_formats"}},[this](bool ok,const auto &reply){
+        if(!ok||!outputFormat_)return;
+        const QString sink=reply.value("sink").toString();
+        const QString currentFormat=reply.value("current_format").toString();
+        const QString currentRate=reply.value("current_rate").toString();
+        QStringList formats;
+        for(const auto &value:reply.value("formats").toArray())formats<<value.toString();
+        QSignalBlocker block(outputFormat_);
+        outputFormat_->clear();
+        outputFormat_->addItem("自动（设备最高支持）","AUTO");
+        for(const auto &format:formats){
+            QString label=format;
+            if(format=="S16LE")label="16 bit（S16LE）";
+            else if(format=="S24LE")label="24 bit（S24LE）";
+            else if(format=="S32LE")label="32 bit（S32LE）";
+            outputFormat_->addItem(label,format);
+        }
+        int index=outputFormat_->findData(configuredOutputFormat_);
+        if(index<0&&configuredOutputFormat_!="AUTO"){
+            outputFormat_->addItem(configuredOutputFormat_+"（当前设备可能不支持）",configuredOutputFormat_);
+            index=outputFormat_->findData(configuredOutputFormat_);
+        }
+        outputFormat_->setCurrentIndex(index>=0?index:0);
+        QString detail=QString("当前输出设备：%1 · 当前格式 %2 · %3 Hz")
+            .arg(sink.isEmpty()?QString("—"):sink,
+                 currentFormat.isEmpty()?QString("—"):currentFormat,
+                 currentRate.isEmpty()?QString("—"):currentRate);
+        if(!formats.isEmpty())detail+=" · 支持 "+formats.join("/");
+        if(outputFormatStatus_)outputFormatStatus_->setText(detail);
+    });
+}
+
 void MainWindow::openDebugConsole() {
     if(!debugDialog_) debugDialog_=new DebugDialog(&client_,this);
     if(!lastState_.isEmpty()) debugDialog_->applyState(lastState_);
@@ -439,6 +473,7 @@ void MainWindow::closeEvent(QCloseEvent *event) {
 }
 
 void MainWindow::setPage(int page){
+    if(page==SettingsPage&&client_.synchronized())refreshOutputFormats();
     const int row=navigation_->row(navSpacer_);
     const int target=(page==AboutPage&&row>=0)?row+1:(page==AboutPage?navigation_->count()-1:page);
     navigation_->setCurrentRow(target);
@@ -491,6 +526,7 @@ void MainWindow::updateControlAvailability() {
     }
     audioSettings_->setEnabled(editable);
     quantumSettings_->setEnabled(editable);
+    if(outputFormatSettings_)outputFormatSettings_->setEnabled(editable);
     bypass_->setEnabled(editable);
     save_->setEnabled(editable);
     refreshButton_->setEnabled(editable);
@@ -540,6 +576,25 @@ void MainWindow::applyState(const QJsonObject &o) {
     }
     const QString target=o.value("target").toString(),description=o.value("target_desc").toString();
     targetDesc_=description.isEmpty()?target:description;
+    if(sampleRate_){
+        const int active=o.value("sample_rate").toInt(0);
+        const int configured=o.value("configured_sample_rate").toInt(active);
+        QSignalBlocker block(sampleRate_);
+        const int index=sampleRate_->findData(configured);
+        if(index>=0)sampleRate_->setCurrentIndex(index);
+        if(sampleRateStatus_)sampleRateStatus_->setText(active>0
+            ?(configured!=active?QString("当前引擎 %1 Hz · 已保存 %2 Hz（需重启后端生效）").arg(active).arg(configured)
+                                :QString("当前引擎 %1 Hz").arg(active))
+            :QString("当前引擎采样率 —"));
+    }
+    if(outputFormat_){
+        configuredOutputFormat_=o.value("output_format").toString("AUTO");
+        QSignalBlocker block(outputFormat_);
+        int index=outputFormat_->findData(configuredOutputFormat_);
+        if(index<0){outputFormat_->addItem(configuredOutputFormat_+"（当前设备可能不支持）",configuredOutputFormat_);index=outputFormat_->findData(configuredOutputFormat_);}
+        if(index>=0)outputFormat_->setCurrentIndex(index);
+    }
+    lastTargetForFormats_=target;
     if(o.contains("preset_path")) presetPath_=o.value("preset_path").toString();
     targetLabel_->setText("输出设备："+(description.isEmpty()?(target.isEmpty()?QString("—"):target):description));
     targetLabel_->setToolTip(target);

@@ -37,7 +37,7 @@ public:
     LookaheadLimiter() { set_sample_rate(48000.0); }
 
     void set_sample_rate(double rate) {
-        const double finite = std::isfinite(rate) && rate >= 8000 && rate <= 192000 ? rate : 48000.0;
+        const double finite = std::isfinite(rate) && rate >= 8000 && rate <= 384000 ? rate : 48000.0;
         finite_rate_ = finite;
         delay_ = std::clamp<std::size_t>(
             static_cast<std::size_t>(std::lround(finite * kLookaheadMs / 1000.0)), 1, kCapacity - 1);

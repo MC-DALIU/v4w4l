@@ -92,10 +92,11 @@ private:
     void runChannelTest();
     void updateMeters();
     void restartBackend();
-    QWidget *audioSettings_ = nullptr, *quantumSettings_ = nullptr;
+    QWidget *audioSettings_ = nullptr, *quantumSettings_ = nullptr, *outputFormatSettings_ = nullptr;
     QPushButton *restartButton_ = nullptr, *refreshButton_ = nullptr;
     QLabel *restartStatus_ = nullptr;
     void setupTray();
+    void refreshOutputFormats();
     void registerVersionClick();
     void updateTrayPreferencesUi();
     void showWarningBanner(const QString &text, const QString &tooltip = {}, bool fromOtherDsp = false);
@@ -130,9 +131,11 @@ private:
     QCheckBox *bypass_;
     QLabel *presetName_,*modifiedLabel_,*controlStatus_,*routeStatus_,*meterStatus_,*revisionStatus_,*quantumStatus_;
     QLabel *envStatus_=nullptr,*envTarget_=nullptr,*envEngine_=nullptr;
+    QLabel *sampleRateStatus_=nullptr,*outputFormatStatus_=nullptr;
+    QString configuredOutputFormat_="AUTO", lastTargetForFormats_;
     QLineEdit *irPath_=nullptr;
     QPushButton *save_;
-    QComboBox *quantum_, *scene_;
+    QComboBox *quantum_, *scene_, *sampleRate_ = nullptr, *outputFormat_ = nullptr;
     QLabel *targetLabel_,*warningLabel_;
     QLabel *versionLabel_=nullptr;
     QPushButton *warningDismiss_=nullptr;

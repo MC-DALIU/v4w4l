@@ -15,6 +15,8 @@
 
 #include <pipewire/pipewire.h>
 #include <pipewire/extensions/metadata.h>
+#include <spa/param/props.h>
+#include <spa/pod/builder.h>
 #include <nlohmann/json.hpp>
 #include "core/DspChain.h"
 #include "core/VpfPreset.h"
@@ -99,6 +101,17 @@ struct Demo {
     uint64_t rt_revision = 0;
     int quantum = 256;
     bool quantum_explicit = false;
+    // Configured sample rate (persisted) and the rate the engine/DSP is
+    // actually running at (set at daemon start; changing it needs a restart).
+    int sample_rate = 48000;
+    int active_sample_rate = 48000;
+    // Hardware output format preference: 0=AUTO, 1=S16LE, 2=S24LE, 3=S32LE.
+    std::atomic<int> output_format_mode{0};
+    std::map<uint32_t, pw_node *> node_proxies;
+    uint32_t format_applied_node = SPA_ID_INVALID;
+    std::string format_applied_value;
+    std::string graph_allowed_rates_before, graph_force_rate_before;
+    bool graph_settings_captured = false;
     std::string sink_name = "v4w_sink";
     std::string target_name;
     // A device named by metadata that is not in the graph yet (USB re-plug,
@@ -197,6 +210,170 @@ struct Demo {
 
 Demo g;
 
+// ---------------------------------------------------------------------------
+// High-quality output settings: sample rate (PipeWire graph clock) and the
+// hardware ALSA node's sample format (bit depth).
+// ---------------------------------------------------------------------------
+std::string run_capture(const char *command) {
+    std::string out;
+    if (FILE *pipe = popen(command, "r")) {
+        char buffer[4096];
+        while (std::fgets(buffer, sizeof(buffer), pipe)) out += buffer;
+        if (out.size() > 4 * 1024 * 1024) out.resize(4 * 1024 * 1024);
+        pclose(pipe);
+    }
+    return out;
+}
+
+std::string output_format_name(int mode) {
+    switch (mode) {
+        case 1: return "S16LE";
+        case 2: return "S24LE";
+        case 3: return "S32LE";
+        default: return "AUTO";
+    }
+}
+
+int output_format_mode_from_name(const std::string &name) {
+    if (name == "S16LE") return 1;
+    if (name == "S24LE") return 2;
+    if (name == "S32LE") return 3;
+    return 0;
+}
+
+bool supported_sample_rate(int rate) {
+    return rate == 44100 || rate == 48000 || rate == 88200 || rate == 96000 ||
+           rate == 176400 || rate == 192000 || rate == 352800 || rate == 384000;
+}
+
+struct OutputFormatInfo {
+    std::string sink;
+    std::string current_format;
+    std::string current_rate;
+    std::vector<std::string> formats;
+};
+
+// Ask the running PipeWire graph for the target sink's current format and
+// supported raw formats. Uses pw-dump so no extra PipeWire client plumbing is
+// needed; called from the control thread on demand (never from RT).
+OutputFormatInfo query_output_formats(Demo *d) {
+    OutputFormatInfo info;
+    info.sink = d->target_name;
+    if (d->target_name.empty()) return info;
+    const std::string dump = run_capture("pw-dump 2>/dev/null");
+    if (dump.empty()) return info;
+    try {
+        const auto document = nlohmann::json::parse(dump);
+        for (const auto &object : document) {
+            if (object.value("type", "") != "PipeWire:Interface:Node") continue;
+            const auto &info_json = object.value("info", nlohmann::json::object());
+            const auto &props = info_json.value("props", nlohmann::json::object());
+            if (props.value("node.name", "") != d->target_name) continue;
+            const auto &params = info_json.value("params", nlohmann::json::object());
+            auto add_format = [&info](const std::string &value) {
+                if (value.size() < 4 || value.front() != 'S' || value.substr(value.size() - 2) != "LE")
+                    return;
+                if (std::find(info.formats.begin(), info.formats.end(), value) == info.formats.end())
+                    info.formats.push_back(value);
+            };
+            for (const auto &entry : params.value("EnumFormat", nlohmann::json::array())) {
+                if (!entry.is_object() || !entry.contains("format")) continue;
+                const auto &format = entry["format"];
+                if (format.is_string()) add_format(format.get<std::string>());
+                else if (format.is_object()) {
+                    for (const auto &item : format.items())
+                        if (item.value().is_string()) add_format(item.value().get<std::string>());
+                }
+            }
+            const auto &current = params.value("Format", nlohmann::json::array());
+            if (!current.empty() && current[0].is_object()) {
+                const auto &f = current[0];
+                if (f.contains("format") && f["format"].is_string())
+                    info.current_format = f["format"].get<std::string>();
+                if (f.contains("rate") && f["rate"].is_number_integer())
+                    info.current_rate = std::to_string(f["rate"].get<int>());
+            }
+            break;
+        }
+    } catch (const std::exception &e) {
+        std::fprintf(stderr, "[v4wd] output format query failed: %s\n", e.what());
+    }
+    return info;
+}
+
+std::string read_graph_setting(const char *key) {
+    const std::string dump = run_capture("pw-metadata -n settings 2>/dev/null");
+    const std::string needle = std::string("key:'") + key + "' value:'";
+    const auto pos = dump.find(needle);
+    if (pos == std::string::npos) return {};
+    const auto start = pos + needle.size();
+    const auto end = dump.find('\'', start);
+    if (end == std::string::npos) return {};
+    return dump.substr(start, end - start);
+}
+
+// PipeWire's settings metadata controls the graph clock at runtime. Force the
+// graph to the daemon's sample rate and allow the full rate set so the DAC can
+// run natively at that rate. The previous settings are restored on shutdown.
+void apply_graph_rate_settings(int rate) {
+    if (!g.graph_settings_captured) {
+        g.graph_allowed_rates_before = read_graph_setting("clock.allowed-rates");
+        g.graph_force_rate_before = read_graph_setting("clock.force-rate");
+        g.graph_settings_captured = true;
+    }
+    const std::string command =
+        "pw-metadata -n settings 0 clock.allowed-rates '[ 44100 48000 88200 96000 176400 192000 352800 384000 ]' >/dev/null 2>&1; "
+        "pw-metadata -n settings 0 clock.force-rate " + std::to_string(rate) + " >/dev/null 2>&1";
+    if (std::system(command.c_str()) != 0)
+        std::fprintf(stderr, "[v4wd] warning: could not set PipeWire graph rate %d\n", rate);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    std::fprintf(stderr, "[v4wd] requested PipeWire graph rate %d\n", rate);
+}
+
+void restore_graph_rate_settings() {
+    if (!g.graph_settings_captured) return;
+    if (g.graph_force_rate_before.empty()) return;
+    std::string command = "pw-metadata -n settings 0 clock.force-rate " + g.graph_force_rate_before + " >/dev/null 2>&1";
+    if (!g.graph_allowed_rates_before.empty())
+        command += "; pw-metadata -n settings 0 clock.allowed-rates '" + g.graph_allowed_rates_before + "' >/dev/null 2>&1";
+    std::system(command.c_str());
+    g.graph_settings_captured = false;
+}
+
+// Change the hardware ALSA sink's preferred sample format (bit depth). The
+// ALSA PCM node consumes "audio.format" from its Props params at runtime and
+// renegotiates; UNKNOWN restores the device's automatic best format.
+void apply_output_format(Demo *d) {
+    std::lock_guard route_lock(d->route_mutex);
+    if (d->target_node_id == SPA_ID_INVALID) return;
+    if (d->target_name.rfind("alsa_output.", 0) != 0) return;
+    const auto it = d->node_proxies.find(d->target_node_id);
+    if (it == d->node_proxies.end() || !it->second) return;
+    const int mode = d->output_format_mode.load();
+    const std::string desired = mode == 0 ? "UNKNOWN" : output_format_name(mode);
+    if (d->format_applied_node == d->target_node_id && d->format_applied_value == desired) return;
+
+    uint8_t buffer[256];
+    struct spa_pod_builder builder;
+    spa_pod_builder_init(&builder, buffer, sizeof(buffer));
+    struct spa_pod_frame frames[2];
+    spa_pod_builder_push_object(&builder, &frames[0], SPA_TYPE_OBJECT_Props, SPA_PARAM_Props);
+    spa_pod_builder_prop(&builder, SPA_PROP_params, 0);
+    spa_pod_builder_push_struct(&builder, &frames[1]);
+    spa_pod_builder_string(&builder, "audio.format");
+    spa_pod_builder_string(&builder, desired.c_str());
+    spa_pod_builder_pop(&builder, &frames[1]);
+    const struct spa_pod *pod = static_cast<const struct spa_pod *>(spa_pod_builder_pop(&builder, &frames[0]));
+    if (pod && pw_node_set_param(it->second, SPA_PARAM_Props, 0, pod) >= 0) {
+        d->format_applied_node = d->target_node_id;
+        d->format_applied_value = desired;
+        std::fprintf(stderr, "[v4wd] output format requested -> %s\n", desired.c_str());
+    } else {
+        std::fprintf(stderr, "[v4wd] warning: could not set output format %s\n", desired.c_str());
+    }
+}
+
+
 void set_metadata(Demo *d, const char *key, const std::string &value) {
     if (!d->metadata) return;
     pw_metadata_set_property(d->metadata, 0, key, "Spa:String:JSON", value.c_str());
@@ -263,6 +440,7 @@ void on_link_event(void *data, uint64_t) {
     static int ticks = 0;
     if (++ticks % 8 == 0) recover_route_links(d);
     try_link(d);
+    apply_output_format(d);
 }
 
 std::string control_socket_path() {
@@ -325,6 +503,8 @@ nlohmann::json snapshot(Demo *d) {
     j["spatial_width"] = d->spatial_width.load();
     j["vhe_enabled"] = d->vhe_enabled.load();
     j["vhe_room"] = d->vhe_room.load();
+    j["sample_rate"] = d->sample_rate;
+    j["output_format"] = output_format_name(d->output_format_mode.load());
     j["debug"] = nlohmann::json::object();
     for (const auto &spec : v4w::kDebugSpecs)
         j["debug"][spec.key] = d->debug_tuning.*(spec.member);
@@ -432,6 +612,13 @@ void apply_snapshot(Demo *d, const nlohmann::json &j) {
     bv("vhe_enabled", d->vhe_enabled); iv("vhe_room", d->vhe_room);
     bv("conv_enabled", d->conv_enabled); fv("conv_gain", d->conv_gain);
     if (j.contains("ir_path")) d->ir_path = j["ir_path"].get<std::string>();
+    if (j.contains("sample_rate") && j["sample_rate"].is_number_integer()) {
+        const int rate = j["sample_rate"].get<int>();
+        if (supported_sample_rate(rate)) d->sample_rate = rate;
+    }
+    if (j.contains("output_format") && j["output_format"].is_string()) {
+        d->output_format_mode = output_format_mode_from_name(j["output_format"].get<std::string>());
+    }
     if (j.contains("debug") && j["debug"].is_object()) {
         for (const auto &spec : v4w::kDebugSpecs) {
             if (!j["debug"].contains(spec.key)) continue;
@@ -495,7 +682,7 @@ void restore_ir(Demo *d) {
         return;
     }
     auto conv = std::make_unique<v4w::StereoConvolver>();
-    if (!conv->load_wav(d->ir_path, 48000.0, 1.0f))
+    if (!conv->load_wav(d->ir_path, d->active_sample_rate, 1.0f))
         throw std::runtime_error("cannot load preset IR: " + d->ir_path);
     auto *ptr = conv.get();
     d->convolvers.push_back(std::move(conv));
@@ -522,6 +709,9 @@ void load_state(Demo *d) {
         auto j = nlohmann::json::parse(f);
         v4w::control::validate_document(j);
         apply_snapshot(d, j);
+        // The engine runs at the configured rate from startup. A later set of
+        // sample_rate only takes effect after a daemon restart.
+        d->active_sample_rate = d->sample_rate;
         if (d->conv_enabled.load() && d->ir_path.empty())
             throw std::runtime_error("saved state enables convolution without an IR path");
         if (j.contains("ir_path")) {
@@ -538,6 +728,7 @@ void load_state(Demo *d) {
         std::fprintf(stderr, "[v4wd] loaded saved state\n");
     } catch (const std::exception &e) {
         apply_snapshot(d, before);
+        d->active_sample_rate = d->sample_rate;
         d->convolver = old_convolver;
         std::fprintf(stderr, "[v4wd] state load failed: %s\n", e.what());
     }
@@ -585,7 +776,7 @@ void handle_client(Demo *d, int c) {
                              {"output_peak_l", window.output_peak_l},
                              {"output_peak_r", window.output_peak_r},
                              {"meter_sequence", window.meter_sequence},
-                             {"has_processed", window.has_processed}, {"sample_rate", 48000},
+                             {"has_processed", window.has_processed}, {"sample_rate", d->active_sample_rate},
                              {"limiter_reduction_db", d->limiter_reduction_db.load()}};
                     if (window.meter_overrun) reply["meter_overrun"] = true;
                     if (j.contains("request_id")) reply["request_id"] = j["request_id"];
@@ -616,6 +807,16 @@ void handle_client(Demo *d, int c) {
                         throw std::runtime_error("no IR loaded");
                     apply_snapshot(d, j);
                     reply = {{"ok", true}};
+                    if (j.contains("sample_rate") && d->sample_rate != d->active_sample_rate)
+                        reply["restart_required"] = true;
+                    if (j.contains("output_format") && d->loop && d->link_event)
+                        pw_loop_signal_event(pw_main_loop_get_loop(d->loop), d->link_event);
+                } else if (cmd == "output_formats") {
+                    const auto info = query_output_formats(d);
+                    reply = {{"ok", true}, {"sink", info.sink},
+                             {"current_format", info.current_format},
+                             {"current_rate", info.current_rate},
+                             {"formats", info.formats}};
                 } else if (cmd == "load_preset") {
                     v4w::VpfPreset preset;
                     const std::string path = j.value("path", "");
@@ -673,7 +874,7 @@ void handle_client(Demo *d, int c) {
                             for (const auto &cand : candidates) {
                                 if (!std::filesystem::exists(cand)) continue;
                                 auto conv = std::make_unique<v4w::StereoConvolver>();
-                                if (conv->load_wav(cand, 48000.0, 1.0f)) {
+                                if (conv->load_wav(cand, d->active_sample_rate, 1.0f)) {
                                     d->ir_path = cand;
                                     d->convolver = conv.get();
                                     d->convolvers.push_back(std::move(conv));
@@ -716,9 +917,11 @@ void handle_client(Demo *d, int c) {
                         std::ifstream f(path);
                         if (!f) throw std::runtime_error("cannot open json");
                         auto document = nlohmann::json::parse(f);
-                        // Debug tuning is app-level: even a hand-edited preset
-                        // must never change it.
+                        // Debug tuning, sample rate and output format are
+                        // app-level: a preset must never change them.
                         document.erase("debug");
+                        document.erase("sample_rate");
+                        document.erase("output_format");
                         if (document.value("format", "v4w4l-preset") != "v4w4l-preset")
                             throw std::runtime_error("load_json accepts effects presets only");
                         v4w::control::validate_document(document);
@@ -798,7 +1001,7 @@ void handle_client(Demo *d, int c) {
                     auto conv = std::make_unique<v4w::StereoConvolver>();
                     const float gain = j.value("gain", 1.0f);
                     v4w::control::validate_patch(nlohmann::json{{"conv_gain", gain}});
-                    if (!path.empty() && conv->load_wav(path, 48000.0, 1.0f)) {
+                    if (!path.empty() && conv->load_wav(path, d->active_sample_rate, 1.0f)) {
                         d->ir_path = path;
                         d->conv_gain = gain;
                         d->convolver = conv.get();
@@ -815,15 +1018,18 @@ void handle_client(Demo *d, int c) {
                     reply["active_quantum"] = d->active_quantum;
                     reply["process_quantum"] = d->process_quantum.load();
                     reply["has_processed"] = d->process_quantum.load() > 0;
-                    reply["sample_rate"] = 48000;
-                    reply["sample_rate_source"] = "fixed-engine";
+                    reply["sample_rate"] = d->active_sample_rate;
+                    reply["configured_sample_rate"] = d->sample_rate;
+                    reply["sample_rate_source"] = "daemon-setting";
+                    reply["output_format"] = output_format_name(d->output_format_mode.load());
                     reply["output_protection"] = "true-peak-lookahead-always-on";
                     reply["output_ceiling_db"] = d->limiter_ceiling_db.load();
                     reply["output_safety_enabled"] = d->output_safety_enabled.load();
                     reply["output_ceiling_min_db"] = v4w::LookaheadLimiter::kMinCeilingDb;
                     reply["output_ceiling_max_db"] = v4w::LookaheadLimiter::kMaxCeilingDb;
                     reply["limiter_reduction_db"] = d->limiter_reduction_db.load();
-                    reply["output_latency_frames"] = 192;
+                    reply["output_latency_frames"] = static_cast<int>(std::lround(
+                        d->active_sample_rate * v4w::LookaheadLimiter::kLookaheadMs / 1000.0));
                     reply["output_latency_ms"] = v4w::LookaheadLimiter::kLookaheadMs;
                     reply["input_peak"] = d->input_peak.load();
                     reply["output_peak"] = d->output_peak.load();
@@ -1200,6 +1406,7 @@ void retarget(Demo *d, const std::string &name) {
     }
     std::fprintf(stderr, "[v4wd] retarget target_id=%u\n", d->target_node_id);
     try_link(d);
+    apply_output_format(d);
     // The periodic main-loop recovery retries the current target; do not retain
     // a detached one-shot retry for an obsolete device selected 450 ms ago.
 }
@@ -1408,6 +1615,7 @@ void on_node_info(void *data, const pw_node_info *info) {
     }
     std::fprintf(stderr, "[v4wd] node %u %s (%s)\n", n.id, n.name.c_str(), n.media_class.c_str());
     try_link(d);
+    apply_output_format(d);
 }
 
 void on_port_info(void *data, const pw_port_info *info) {
@@ -1450,6 +1658,7 @@ void on_global(void *data, uint32_t id, uint32_t, const char *type, uint32_t ver
         auto binding = std::make_unique<Demo::Binding>();
         binding->proxy = proxy;
         d->bindings.push_back(std::move(binding));
+        d->node_proxies[id] = reinterpret_cast<pw_node *>(proxy);
         pw_node_add_listener(reinterpret_cast<pw_node *>(proxy), &d->bindings.back()->hook,
                              &kNodeEvents, d);
     } else if (std::strcmp(type, PW_TYPE_INTERFACE_Metadata) == 0) {
@@ -1486,6 +1695,11 @@ void on_global_remove(void *data, uint32_t id) {
     d->nodes.erase(id);
     d->ports.erase(id);
     d->output_streams.erase(id);
+    d->node_proxies.erase(id);
+    if (d->format_applied_node == id) {
+        d->format_applied_node = SPA_ID_INVALID;
+        d->format_applied_value.clear();
+    }
     bool node_removed = false;
     if (id == d->sink_node_id) {
         d->sink_node_id = SPA_ID_INVALID;
@@ -1622,7 +1836,6 @@ int main(int argc, char **argv) {
     }
 
     for (auto &g : g.eq_gain) g = 1.0f;
-    g.chain.set_sample_rate(48000.0);
 
     // Single instance: two daemons would fight over the same sink and leave
     // the GUI talking to a different state than the one producing audio.
@@ -1645,6 +1858,9 @@ int main(int argc, char **argv) {
 
     load_state(&g);
     g.active_quantum = g.quantum;
+    g.active_sample_rate = g.sample_rate;
+    g.chain.set_sample_rate(g.active_sample_rate);
+    apply_graph_rate_settings(g.active_sample_rate);
 
     pw_init(&argc, &argv);
     g.loop = pw_main_loop_new(nullptr);
@@ -1662,7 +1878,7 @@ int main(int argc, char **argv) {
     g.link_event = pw_loop_add_event(pw_main_loop_get_loop(g.loop), on_link_event, &g);
 
     // Create the virtual sink.
-    const std::string latency = std::to_string(g.quantum) + "/48000";
+    const std::string latency = std::to_string(g.quantum) + "/" + std::to_string(g.active_sample_rate);
     const std::string quantum = std::to_string(g.quantum);
     pw_properties *sp = pw_properties_new(
         PW_KEY_NODE_NAME, g.sink_name.c_str(),
@@ -1738,6 +1954,7 @@ int main(int argc, char **argv) {
     pw_filter_destroy(g.filter);
     pw_context_destroy(g.context);
     pw_main_loop_destroy(g.loop);
+    restore_graph_rate_settings();
     pw_deinit();
     return 0;
 }

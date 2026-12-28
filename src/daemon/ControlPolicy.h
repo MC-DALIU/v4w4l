@@ -33,6 +33,21 @@ inline void validate_patch(const Json &patch, bool strict = true, bool legacy_ar
                         "eq_gains must be finite nonnegative float gains");
             continue;
         }
+        if (k == "sample_rate") {
+            require(v.is_number_integer(), "sample_rate must be an integer");
+            const int rate = v.get<int>();
+            require(rate == 44100 || rate == 48000 || rate == 88200 || rate == 96000 ||
+                        rate == 176400 || rate == 192000 || rate == 352800 || rate == 384000,
+                    "sample_rate is not a supported rate");
+            continue;
+        }
+        if (k == "output_format") {
+            require(v.is_string(), "output_format must be a string");
+            const std::string format = v.get<std::string>();
+            require(format == "AUTO" || format == "S16LE" || format == "S24LE" || format == "S32LE",
+                    "output_format is not supported");
+            continue;
+        }
         if (k == "debug") {
             require(v.is_object(), "debug must be an object");
             for (auto it2 = v.begin(); it2 != v.end(); ++it2) {
@@ -98,11 +113,15 @@ inline void validate_document(const Json &j) {
         require(format == "v4w4l-state" || !j.contains("preset_label"), "effects preset must not carry a display label");
         require(format == "v4w4l-state" || !j.contains("preset_path"), "effects preset must not carry a source path");
         require(format == "v4w4l-state" || !j.contains("debug"), "effects preset must not carry debug tuning");
+        require(format == "v4w4l-state" || !j.contains("sample_rate"), "effects preset must not carry a sample rate");
+        require(format == "v4w4l-state" || !j.contains("output_format"), "effects preset must not carry an output format");
     }
     validate_patch(j, false, version == 1); // v1 retains prefix-array merge and unknown metadata.
 }
 inline Json effects_document(Json state) {
     state.erase("debug");
+    state.erase("sample_rate");
+    state.erase("output_format");
     state.erase("quantum");
     state.erase("output_ceiling_db");
     state.erase("output_safety_enabled");
