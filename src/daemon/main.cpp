@@ -109,6 +109,7 @@ struct Demo {
     std::atomic<int> output_format_mode{0};
     std::map<uint32_t, pw_node *> node_proxies;
     uint32_t format_applied_node = SPA_ID_INVALID;
+    int format_applied_mode = -1;
     std::string format_applied_value;
     std::string graph_allowed_rates_before, graph_force_rate_before;
     bool graph_settings_captured = false;
@@ -301,6 +302,20 @@ OutputFormatInfo query_output_formats(Demo *d) {
     return info;
 }
 
+// Pick the highest-bit-depth raw format the sink advertises.
+std::string best_output_format(const std::vector<std::string> &formats) {
+    int best_bits = -1;
+    std::string best;
+    for (const auto &format : formats) {
+        int bits = 0;
+        if (format == "S32LE") bits = 32;
+        else if (format == "S24LE") bits = 24;
+        else if (format == "S16LE") bits = 16;
+        if (bits > best_bits) { best_bits = bits; best = format; }
+    }
+    return best;
+}
+
 std::string read_graph_setting(const char *key) {
     const std::string dump = run_capture("pw-metadata -n settings 2>/dev/null");
     const std::string needle = std::string("key:'") + key + "' value:'";
@@ -350,9 +365,28 @@ void apply_output_format(Demo *d) {
     const auto it = d->node_proxies.find(d->target_node_id);
     if (it == d->node_proxies.end() || !it->second) return;
     const int mode = d->output_format_mode.load();
-    const std::string desired = mode == 0 ? "UNKNOWN" : output_format_name(mode);
-    if (d->format_applied_node == d->target_node_id && d->format_applied_value == desired) return;
+    if (d->format_applied_node == d->target_node_id && d->format_applied_mode == mode) return;
 
+    // AUTO means "the highest bit depth this sink advertises". Resolve it to a
+    // concrete format because ALSA's "UNKNOWN" does not reliably renegotiate a
+    // running node back to its default after an explicit format was set.
+    std::string desired;
+    std::string applied_key;
+    if (mode == 0) {
+        const auto info = query_output_formats(d);
+        desired = best_output_format(info.formats);
+        if (desired.empty()) desired = "UNKNOWN";
+        applied_key = "AUTO:" + desired;
+        if (desired != "UNKNOWN" && desired == info.current_format) {
+            d->format_applied_node = d->target_node_id;
+            d->format_applied_mode = mode;
+            d->format_applied_value = applied_key;
+            return;
+        }
+    } else {
+        desired = output_format_name(mode);
+        applied_key = desired;
+    }
     uint8_t buffer[256];
     struct spa_pod_builder builder;
     spa_pod_builder_init(&builder, buffer, sizeof(buffer));
@@ -366,7 +400,8 @@ void apply_output_format(Demo *d) {
     const struct spa_pod *pod = static_cast<const struct spa_pod *>(spa_pod_builder_pop(&builder, &frames[0]));
     if (pod && pw_node_set_param(it->second, SPA_PARAM_Props, 0, pod) >= 0) {
         d->format_applied_node = d->target_node_id;
-        d->format_applied_value = desired;
+        d->format_applied_mode = mode;
+        d->format_applied_value = applied_key;
         std::fprintf(stderr, "[v4wd] output format requested -> %s\n", desired.c_str());
     } else {
         std::fprintf(stderr, "[v4wd] warning: could not set output format %s\n", desired.c_str());
@@ -1698,6 +1733,7 @@ void on_global_remove(void *data, uint32_t id) {
     d->node_proxies.erase(id);
     if (d->format_applied_node == id) {
         d->format_applied_node = SPA_ID_INVALID;
+        d->format_applied_mode = -1;
         d->format_applied_value.clear();
     }
     bool node_removed = false;
