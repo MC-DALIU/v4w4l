@@ -302,20 +302,6 @@ OutputFormatInfo query_output_formats(Demo *d) {
     return info;
 }
 
-// Pick the highest-bit-depth raw format the sink advertises.
-std::string best_output_format(const std::vector<std::string> &formats) {
-    int best_bits = -1;
-    std::string best;
-    for (const auto &format : formats) {
-        int bits = 0;
-        if (format == "S32LE") bits = 32;
-        else if (format == "S24LE") bits = 24;
-        else if (format == "S16LE") bits = 16;
-        if (bits > best_bits) { best_bits = bits; best = format; }
-    }
-    return best;
-}
-
 std::string read_graph_setting(const char *key) {
     const std::string dump = run_capture("pw-metadata -n settings 2>/dev/null");
     const std::string needle = std::string("key:'") + key + "' value:'";
@@ -367,26 +353,12 @@ void apply_output_format(Demo *d) {
     const int mode = d->output_format_mode.load();
     if (d->format_applied_node == d->target_node_id && d->format_applied_mode == mode) return;
 
-    // AUTO means "the highest bit depth this sink advertises". Resolve it to a
-    // concrete format because ALSA's "UNKNOWN" does not reliably renegotiate a
-    // running node back to its default after an explicit format was set.
-    std::string desired;
-    std::string applied_key;
-    if (mode == 0) {
-        const auto info = query_output_formats(d);
-        desired = best_output_format(info.formats);
-        if (desired.empty()) desired = "UNKNOWN";
-        applied_key = "AUTO:" + desired;
-        if (desired != "UNKNOWN" && desired == info.current_format) {
-            d->format_applied_node = d->target_node_id;
-            d->format_applied_mode = mode;
-            d->format_applied_value = applied_key;
-            return;
-        }
-    } else {
-        desired = output_format_name(mode);
-        applied_key = desired;
-    }
+    // AUTO restores the ALSA node's automatic format selection. Sending
+    // "UNKNOWN" clears the constraint that a previous explicit audio.format
+    // placed on EnumFormat (which otherwise only lists the chosen format).
+    const std::string desired = mode == 0 ? "UNKNOWN" : output_format_name(mode);
+    const std::string applied_key = mode == 0 ? "AUTO" : desired;
+
     uint8_t buffer[256];
     struct spa_pod_builder builder;
     spa_pod_builder_init(&builder, buffer, sizeof(buffer));

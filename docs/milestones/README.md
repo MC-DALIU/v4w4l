@@ -82,6 +82,7 @@ M<阶段>-<两位序号>-<英文短名>.md
 | M4-41 | 固化 2026-12-27 内部调音默认值 | done | 2026-12-27 | [M4-41-baked-tuning-defaults.md](M4-41-baked-tuning-defaults.md) |
 | M4-42 | 高音质输出设置（采样率/位深） | done | 2026-12-28 | [M4-42-high-quality-output.md](M4-42-high-quality-output.md) |
 | M4-43 | 高音质输出：自动位深恢复修复 | done | 2026-12-28 | [M4-43-output-format-auto.md](M4-43-output-format-auto.md) |
+| M4-44 | 自动输出格式：UNKNOWN 重置 ALSA 约束 | done | 2026-12-28 | [M4-44-output-format-auto-reset.md](M4-44-output-format-auto-reset.md) |
 
 > 新增里程碑时，复制 [`TEMPLATE.md`](TEMPLATE.md) 并更新上表。
 
