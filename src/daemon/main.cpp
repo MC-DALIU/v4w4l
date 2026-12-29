@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cerrno>
 #include <cmath>
 #include <thread>
@@ -307,6 +308,45 @@ OutputFormatInfo query_output_formats(Demo *d) {
         }
     } catch (const std::exception &e) {
         std::fprintf(stderr, "[v4wd] output format query failed: %s\n", e.what());
+    }
+    // pw-dump omits Format[] while an idle ALSA node is suspended. The Pulse
+    // monitor still reports the negotiated sample spec, which is what the UI
+    // needs to detect that a newly selected device is actually running at a
+    // different rate/format.
+    if (info.current_rate.empty() || info.current_format.empty()) {
+        const std::string sinks = run_capture("pactl list sinks 2>/dev/null");
+        const std::string target_line = "Name: " + d->target_name;
+        bool in_target = false;
+        size_t start = 0;
+        while (start < sinks.size()) {
+            const size_t end = sinks.find('\n', start);
+            const std::string line = sinks.substr(start, end == std::string::npos ? std::string::npos : end - start);
+            if (line.find("Name: ") != std::string::npos)
+                in_target = line.find(target_line) != std::string::npos;
+            if (in_target && line.find("Sample Specification:") != std::string::npos) {
+                const auto colon = line.find(':');
+                const std::string spec = colon == std::string::npos ? std::string() : line.substr(colon + 1);
+                size_t first = spec.find_first_not_of(" \t");
+                size_t last = spec.find_first_of(" \t", first);
+                if (first != std::string::npos) {
+                    std::string fmt = spec.substr(first, last == std::string::npos ? std::string::npos : last - first);
+                    std::string upper;
+                    for (char c : fmt) upper += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                    if (info.current_format.empty() &&
+                        (upper == "S16LE" || upper == "S24LE" || upper == "S32LE"))
+                        info.current_format = upper;
+                }
+                const auto hz = spec.find("Hz");
+                if (info.current_rate.empty() && hz != std::string::npos && hz > 0) {
+                    size_t digit = hz;
+                    while (digit > 0 && std::isdigit(static_cast<unsigned char>(spec[digit - 1]))) --digit;
+                    if (digit < hz) info.current_rate = spec.substr(digit, hz - digit);
+                }
+                break;
+            }
+            if (end == std::string::npos) break;
+            start = end + 1;
+        }
     }
     return info;
 }

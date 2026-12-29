@@ -85,6 +85,7 @@ M<阶段>-<两位序号>-<英文短名>.md
 | M4-44 | 自动输出格式：UNKNOWN 重置 ALSA 约束 | done | 2026-12-28 | [M4-44-output-format-auto-reset.md](M4-44-output-format-auto-reset.md) |
 | M4-45 | 高采样率卷积 IR 重采样增益修复 | done | 2026-12-28 | [M4-45-convolver-rate-gain.md](M4-45-convolver-rate-gain.md) |
 | M4-46 | 高采样率（192/384 kHz）毛刺与失真修复 | done（离线回归） | 2026-12-29 | [M4-46-high-rate-glitches.md](M4-46-high-rate-glitches.md) |
+| M4-47 | 输出设置自动检测、自动重启与快捷采样率 | done | 2026-12-29 | [M4-47-output-settings-ux.md](M4-47-output-settings-ux.md) |
 
 > 新增里程碑时，复制 [`TEMPLATE.md`](TEMPLATE.md) 并更新上表。
 

@@ -97,6 +97,10 @@ private:
     QLabel *restartStatus_ = nullptr;
     void setupTray();
     void refreshOutputFormats();
+    void updateOutputStateLabels();
+    void submitSampleRate(int rate);
+    void requestAutoRestart(const QString &reason);
+    void maybeAutoRestart();
     void registerVersionClick();
     void updateTrayPreferencesUi();
     void showWarningBanner(const QString &text, const QString &tooltip = {}, bool fromOtherDsp = false);
@@ -133,9 +137,14 @@ private:
     QLabel *envStatus_=nullptr,*envTarget_=nullptr,*envEngine_=nullptr;
     QLabel *sampleRateStatus_=nullptr,*outputFormatStatus_=nullptr;
     QString configuredOutputFormat_="AUTO", lastTargetForFormats_;
+    QString detectedSink_, detectedCurrentFormat_, detectedCurrentRate_;
+    QStringList detectedFormats_;
+    bool formatsTargetSeen_=false, autoRateDetectPending_=false, detectingOutputFormats_=false;
+    bool autoRestartPending_=false, refreshFormatsAfterRestart_=false;
+    QString autoRestartReason_;
     QLineEdit *irPath_=nullptr;
     QPushButton *save_;
-    QComboBox *quantum_, *scene_, *sampleRate_ = nullptr, *outputFormat_ = nullptr;
+    QComboBox *quantum_, *scene_, *sampleRate_ = nullptr, *outputFormat_ = nullptr, *footerSampleRate_ = nullptr;
     QLabel *targetLabel_,*warningLabel_;
     QLabel *versionLabel_=nullptr;
     QPushButton *warningDismiss_=nullptr;

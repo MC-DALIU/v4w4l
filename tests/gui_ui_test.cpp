@@ -19,8 +19,10 @@
 #include <QLocalSocket>
 #include <QTemporaryDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QElapsedTimer>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QSlider>
@@ -620,8 +622,11 @@ private slots:
         MainWindow window(false);
         auto *rate=window.findChild<QComboBox *>("sampleRate");
         auto *format=window.findChild<QComboBox *>("outputFormat");
-        QVERIFY(rate&&format);
+        auto *footerRate=window.findChild<QComboBox *>("footerSampleRate");
+        auto *row=window.findChild<QWidget *>("outputSettingsRow");
+        QVERIFY(rate&&format&&footerRate&&row);
         QCOMPARE(rate->count(),8);
+        QCOMPARE(footerRate->count(),8);
         QCOMPARE(format->currentData().toString(),QString("AUTO"));
         auto s=state();
         s.insert("sample_rate",48000);
@@ -629,15 +634,142 @@ private slots:
         s.insert("output_format","S24LE");
         window.previewState(s);
         QCOMPARE(rate->currentData().toInt(),96000);
+        QCOMPARE(footerRate->currentData().toInt(),96000);
         auto *rateStatus=window.findChild<QLabel *>("sampleRateStatus");
-        // The status label has no object name in the page builder; check any
-        // visible label mentioning the pending rate instead.
-        bool found=false;
-        for(auto *label:window.findChildren<QLabel *>())
-            if(label->text().contains("已保存 96000 Hz")&&label->text().contains("需重启后端生效"))found=true;
-        QVERIFY(found);
+        QVERIFY(rateStatus);
+        QVERIFY(rateStatus->text().contains("已保存 96000 Hz")&&rateStatus->text().contains("需重启后端生效"));
         QCOMPARE(format->currentData().toString(),QString("S24LE"));
-        Q_UNUSED(rateStatus);
+        window.show();QCoreApplication::processEvents();
+        const int rateY=rate->mapTo(&window,QPoint(0,0)).y();
+        const int formatY=format->mapTo(&window,QPoint(0,0)).y();
+        QVERIFY2(std::abs(rateY-formatY)<=4,"sample rate and format controls are not on the same row");
+    }
+    void deviceChangeRefreshesFormatsAndAutoRestarts() {
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        const QString marker=dir.filePath("restarts");
+        QFile command(dir.filePath("systemctl"));QVERIFY(command.open(QIODevice::WriteOnly));
+        command.write(QString("#!/bin/sh\n"
+            "[ \"$#\" -eq 3 ] && [ \"$1\" = --user ] && [ \"$2\" = restart ] && [ \"$3\" = v4w.service ] || exit 42\n"
+            "printf 'restarted\\n' >> '%1'\n").arg(marker).toUtf8());
+        command.close();QVERIFY(command.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner|QFileDevice::ExeOwner));
+        struct RestorePath { QByteArray value; ~RestorePath(){qputenv("PATH",value);} } restore{qgetenv("PATH")};
+        qputenv("PATH",dir.path().toUtf8()+':'+restore.value);
+        QLocalServer server;QVERIFY(server.listen(dir.filePath("auto.sock")));
+        MainWindow window(false);window.client_.start(server.fullServerName());
+        auto readLine=[&](QLocalSocket *peer)->QJsonObject {
+            QElapsedTimer timer;timer.start();
+            while(!peer->canReadLine()&&timer.elapsed()<3000){QCoreApplication::processEvents();QTest::qWait(2);}
+            if(!peer->canReadLine())return {};
+            return QJsonDocument::fromJson(peer->readLine()).object();
+        };
+        auto replyJson=[&](QLocalSocket *peer,const QJsonObject &object){
+            peer->write(QJsonDocument(object).toJson(QJsonDocument::Compact)+'\n');peer->flush();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(),3000);
+        auto *peer=server.nextPendingConnection();
+        auto initial=readLine(peer);QVERIFY(!initial.isEmpty());
+        QCOMPARE(initial.value("cmd").toString(),QString("get"));
+        auto oldState=state();
+        oldState.insert("sample_rate",384000);oldState.insert("configured_sample_rate",384000);
+        oldState.insert("target","old.output");oldState.insert("target_desc","旧设备");
+        auto reply=oldState;reply.insert("request_id",initial.value("request_id"));
+        replyJson(peer,reply);
+        QTRY_VERIFY(window.ready_);
+        // Simulate the daemon reporting a new output device (48 kHz internal
+        // sink) while the engine was saved at 384 kHz.
+        auto newState=oldState;
+        newState.insert("target","new.output");newState.insert("target_desc","新设备");
+        window.previewState(newState);
+        auto formatsReq=readLine(peer);QVERIFY(!formatsReq.isEmpty());
+        QCOMPARE(formatsReq.value("cmd").toString(),QString("output_formats"));
+        replyJson(peer,QJsonObject{{"ok",true},{"request_id",formatsReq.value("request_id")},
+            {"sink","new.output"},{"current_format","S32LE"},{"current_rate","48000"},
+            {"formats",QJsonArray{"S32LE"}}});
+        // The new device is detected at 48 kHz: the GUI saves that rate.
+        auto rateSet=readLine(peer);QVERIFY(!rateSet.isEmpty());
+        QCOMPARE(rateSet.value("cmd").toString(),QString("set"));
+        QCOMPARE(rateSet.value("sample_rate").toInt(),48000);
+        replyJson(peer,QJsonObject{{"ok",true},{"request_id",rateSet.value("request_id")}});
+        auto confirm=readLine(peer);QVERIFY(!confirm.isEmpty());
+        QCOMPARE(confirm.value("cmd").toString(),QString("get"));
+        auto confirmed=newState;confirmed.insert("sample_rate",384000);confirmed.insert("configured_sample_rate",48000);
+        confirmed.insert("request_id",confirm.value("request_id"));
+        replyJson(peer,confirmed);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(marker),3000);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(),3000);
+        auto *restarted=server.nextPendingConnection();
+        auto hello=readLine(restarted);QVERIFY(!hello.isEmpty());
+        QCOMPARE(hello.value("cmd").toString(),QString("get"));
+        auto afterRestart=newState;afterRestart.insert("sample_rate",48000);afterRestart.insert("configured_sample_rate",48000);
+        afterRestart.insert("request_id",hello.value("request_id"));
+        replyJson(restarted,afterRestart);
+        QTRY_VERIFY(window.ready_&&!window.restarting_);
+        // Post-restart format refresh reports the actual new device state.
+        auto refresh=readLine(restarted);QVERIFY(!refresh.isEmpty());
+        QCOMPARE(refresh.value("cmd").toString(),QString("output_formats"));
+        replyJson(restarted,QJsonObject{{"ok",true},{"request_id",refresh.value("request_id")},
+            {"sink","new.output"},{"current_format","S32LE"},{"current_rate","48000"},
+            {"formats",QJsonArray{"S32LE","S24LE","S16LE"}}});
+        QTRY_COMPARE(window.findChild<QComboBox *>("sampleRate")->currentData().toInt(),48000);
+        QTRY_COMPARE(window.findChild<QComboBox *>("footerSampleRate")->currentData().toInt(),48000);
+        auto *rateStatus=window.findChild<QLabel *>("sampleRateStatus");
+        QVERIFY(rateStatus);QVERIFY(rateStatus->text().contains("48000"));
+        auto *formatStatus=window.findChild<QLabel *>("outputFormatStatus");
+        QVERIFY(formatStatus);QVERIFY(formatStatus->text().contains("new.output"));
+        QVERIFY(formatStatus->text().contains("S32LE"));
+        QVERIFY(formatStatus->text().contains("48000"));
+        // A quick change from the footer dropdown also saves and restarts.
+        auto *footer=window.findChild<QComboBox *>("footerSampleRate");
+        footer->setCurrentIndex(footer->findData(96000));
+        auto quick=readLine(restarted);QVERIFY(!quick.isEmpty());
+        QCOMPARE(quick.value("cmd").toString(),QString("set"));
+        QCOMPARE(quick.value("sample_rate").toInt(),96000);
+        replyJson(restarted,QJsonObject{{"ok",true},{"request_id",quick.value("request_id")}});
+        auto confirm2=readLine(restarted);QVERIFY(!confirm2.isEmpty());
+        QCOMPARE(confirm2.value("cmd").toString(),QString("get"));
+        auto c2=afterRestart;c2.insert("configured_sample_rate",96000);c2.insert("request_id",confirm2.value("request_id"));
+        replyJson(restarted,c2);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(),3000);
+        auto *third=server.nextPendingConnection();
+        auto hello3=readLine(third);QVERIFY(!hello3.isEmpty());
+        QCOMPARE(hello3.value("cmd").toString(),QString("get"));
+        auto s3=afterRestart;s3.insert("sample_rate",96000);s3.insert("configured_sample_rate",96000);s3.insert("request_id",hello3.value("request_id"));
+        replyJson(third,s3);
+        QTRY_VERIFY(window.ready_&&!window.restarting_);
+        auto refresh3=readLine(third);QVERIFY(!refresh3.isEmpty());
+        QCOMPARE(refresh3.value("cmd").toString(),QString("output_formats"));
+        replyJson(third,QJsonObject{{"ok",true},{"request_id",refresh3.value("request_id")},
+            {"sink","new.output"},{"current_format","S32LE"},{"current_rate","96000"},
+            {"formats",QJsonArray{"S32LE","S24LE","S16LE"}}});
+        QTRY_COMPARE(window.findChild<QComboBox *>("sampleRate")->currentData().toInt(),96000);
+        QTRY_COMPARE(footer->currentData().toInt(),96000);
+        // Changing bit depth also saves and automatically restarts the backend.
+        auto *formatCombo=window.findChild<QComboBox *>("outputFormat");
+        formatCombo->setCurrentIndex(formatCombo->findData("S24LE"));
+        auto formatSet=readLine(third);QVERIFY(!formatSet.isEmpty());
+        QCOMPARE(formatSet.value("cmd").toString(),QString("set"));
+        QCOMPARE(formatSet.value("output_format").toString(),QString("S24LE"));
+        replyJson(third,QJsonObject{{"ok",true},{"request_id",formatSet.value("request_id")}});
+        auto confirm3=readLine(third);QVERIFY(!confirm3.isEmpty());
+        QCOMPARE(confirm3.value("cmd").toString(),QString("get"));
+        auto c3=s3;c3.insert("output_format","S24LE");c3.insert("request_id",confirm3.value("request_id"));
+        replyJson(third,c3);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(),3000);
+        auto *fourth=server.nextPendingConnection();
+        auto hello4=readLine(fourth);QVERIFY(!hello4.isEmpty());
+        QCOMPARE(hello4.value("cmd").toString(),QString("get"));
+        auto s4=c3;s4.remove("request_id");s4.insert("output_format","S24LE");s4.insert("request_id",hello4.value("request_id"));
+        replyJson(fourth,s4);
+        QTRY_VERIFY(window.ready_&&!window.restarting_);
+        auto refresh4=readLine(fourth);QVERIFY(!refresh4.isEmpty());
+        QCOMPARE(refresh4.value("cmd").toString(),QString("output_formats"));
+        replyJson(fourth,QJsonObject{{"ok",true},{"request_id",refresh4.value("request_id")},
+            {"sink","new.output"},{"current_format","S24LE"},{"current_rate","96000"},
+            {"formats",QJsonArray{"S32LE","S24LE","S16LE"}}});
+        QTRY_COMPARE(formatCombo->currentData().toString(),QString("S24LE"));
+        QVERIFY(window.findChild<QLabel *>("outputFormatStatus")->text().contains("S24LE"));
+        QFile restarts(marker);QVERIFY(restarts.open(QIODevice::ReadOnly));
+        QCOMPARE(restarts.readAll().count('\n'),3);
     }
     void debugConsoleUnlocksBySevenClicksAndShowsState() {
         MainWindow window(false);

@@ -289,7 +289,10 @@ QWidget *MainWindow::makeAboutPage() {
         lines << "control: " + controlStatus_->text();
         lines << "route: " + routeStatus_->text();
         lines << "target: " + targetLabel_->text();
-        lines << "engine: " + meterStatus_->text() + " · " + quantumStatus_->text();
+        lines << QString("engine: 采样率 %1 Hz · 当前块 %2 · ")
+                     .arg(lastState_.value("sample_rate").toInt(0))
+                     .arg(lastState_.value("process_quantum").toInt(0))
+              + quantumStatus_->text();
         if(auto *reduction=findChild<QLabel *>("limiterReduction"))
             lines << "safety limiter: " + reduction->text();
         QApplication::clipboard()->setText(lines.join('\n'));
@@ -326,33 +329,40 @@ QWidget *MainWindow::makeSettingsPage() {
     // hardware sink's sample format. App-level settings, never in presets.
     auto *outputCard=card(w,"输出格式（高音质）");outputFormatSettings_=outputCard;
     f=form(outputCard);
+    auto *outputRow=new QWidget;outputRow->setObjectName("outputSettingsRow");
+    auto *outputRowLayout=new QHBoxLayout(outputRow);outputRowLayout->setContentsMargins(0,0,0,0);outputRowLayout->setSpacing(10);
+    auto *rateLabel=new QLabel("采样率");
     sampleRate_=new QComboBox;sampleRate_->setObjectName("sampleRate");
     for(int rate:{44100,48000,88200,96000,176400,192000,352800,384000})
         sampleRate_->addItem(QString::number(rate)+" Hz",rate);
-    f->addRow("采样率",sampleRate_);
-    sampleRateStatus_=new QLabel("当前引擎采样率 —");sampleRateStatus_->setWordWrap(true);f->addRow(sampleRateStatus_);
+    auto *formatLabel=new QLabel("位深 / 输出格式");
     outputFormat_=new QComboBox;outputFormat_->setObjectName("outputFormat");
     outputFormat_->addItem("自动（设备最高支持）","AUTO");
-    f->addRow("位深 / 输出格式",outputFormat_);
-    outputFormatStatus_=new QLabel("当前输出格式 —");outputFormatStatus_->setWordWrap(true);f->addRow(outputFormatStatus_);
+    outputRowLayout->addWidget(rateLabel);outputRowLayout->addWidget(sampleRate_);
+    outputRowLayout->addSpacing(18);
+    outputRowLayout->addWidget(formatLabel);outputRowLayout->addWidget(outputFormat_);
+    outputRowLayout->addStretch();
+    f->addRow(outputRow);
+    sampleRateStatus_=new QLabel("当前引擎采样率 —");sampleRateStatus_->setObjectName("sampleRateStatus");sampleRateStatus_->setWordWrap(true);f->addRow(sampleRateStatus_);
+    outputFormatStatus_=new QLabel("当前输出格式 —");outputFormatStatus_->setObjectName("outputFormatStatus");outputFormatStatus_->setWordWrap(true);f->addRow(outputFormatStatus_);
     auto *refreshFormats=new QPushButton("刷新输出设备格式");f->addRow(refreshFormats);
-    auto *hqNote=new QLabel("采样率改变后需点击下方「重启后端」生效：重启会把 PipeWire 输出时钟强制到所选采样率，"
-                            "并让引擎按该采样率运行。位深选择直接作用于当前 ALSA 输出设备（自动=由设备选择最高支持格式）。"
-                            "两项都是应用级设置，不写进预设。");
+    auto *hqNote=new QLabel("采样率与位深放在同一行；当前输出设备与格式会自动检测，切换输出设备后也会自动刷新。"
+                            "更改任意一项后会自动重启后端使设置生效。两项都是应用级设置，不写进预设。");
     hqNote->setWordWrap(true);f->addRow(hqNote);
     connect(sampleRate_,&QComboBox::currentIndexChanged,this,[this](int){
-        if(applying_||!ready_)return;
-        const int rate=sampleRate_->currentData().toInt();
-        client_.command({{"cmd","set"},{"sample_rate",rate}},[this](bool ok,const auto &reply){
-            if(!ok)return;
-            report(reply.value("restart_required").toBool()?"采样率已保存；需重启后端生效":"采样率已保存");
-        });
+        if(applying_||!ready_||restarting_)return;
+        submitSampleRate(sampleRate_->currentData().toInt());
     });
     connect(outputFormat_,&QComboBox::currentIndexChanged,this,[this](int){
-        if(applying_||!ready_)return;
+        if(applying_||!ready_||restarting_)return;
         const QString format=outputFormat_->currentData().toString();
-        client_.command({{"cmd","set"},{"output_format",format}},[this](bool ok,const auto &){
-            if(ok)report("输出格式已应用");
+        client_.command({{"cmd","set"},{"output_format",format}},[this,format](bool ok,const auto &){
+            if(!ok)return;
+            configuredOutputFormat_=format;
+            const QString message=QString("输出位深已设为 %1；正在自动重启后端…")
+                .arg(format=="AUTO"?QString("自动"):format);
+            report(message);
+            requestAutoRestart(message);
         });
     });
     connect(refreshFormats,&QPushButton::clicked,this,[this]{refreshOutputFormats();});

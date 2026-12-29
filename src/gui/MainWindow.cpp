@@ -156,9 +156,16 @@ MainWindow::MainWindow(bool connectDaemon,QWidget *parent,bool startHidden):QMai
     auto *connectionRow=new QHBoxLayout;
     controlStatus_=new QLabel("未连接控制端");controlStatus_->setObjectName("controlStatus");routeStatus_=new QLabel("路由：—");routeStatus_->setObjectName("routeStatus");
     connectionRow->addWidget(controlStatus_);connectionRow->addWidget(routeStatus_);connectionRow->addStretch();statusColumn->addLayout(connectionRow);
-    meterStatus_=new QLabel("引擎采样率 —");revisionStatus_=new QLabel("处理状态：—");
+    meterStatus_=new QLabel("引擎采样率");revisionStatus_=new QLabel("处理状态：—");
     targetLabel_=new QLabel("输出设备：—");targetLabel_->setObjectName("targetDevice");targetLabel_->setWordWrap(true);targetLabel_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
-    statusColumn->addWidget(targetLabel_);statusColumn->addWidget(meterStatus_);statusColumn->addWidget(revisionStatus_);
+    footerSampleRate_=new QComboBox;footerSampleRate_->setObjectName("footerSampleRate");
+    for(int rate:{44100,48000,88200,96000,176400,192000,352800,384000})
+        footerSampleRate_->addItem(QString::number(rate)+" Hz",rate);
+    footerSampleRate_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    footerSampleRate_->setToolTip("快速切换引擎采样率；更改后会自动重启后端。");
+    auto *meterRow=new QHBoxLayout;meterRow->setContentsMargins(0,0,0,0);meterRow->setSpacing(8);
+    meterRow->addWidget(meterStatus_);meterRow->addWidget(footerSampleRate_);meterRow->addStretch();
+    statusColumn->addWidget(targetLabel_);statusColumn->addLayout(meterRow);statusColumn->addWidget(revisionStatus_);
     footer->addLayout(statusColumn,1);
     inputMeter_=new StereoMeter("输入 · dBFS");outputMeter_=new StereoMeter("输出 · dBFS");
     inputMeter_->setObjectName("inputStereoMeter");outputMeter_->setObjectName("outputStereoMeter");
@@ -182,7 +189,12 @@ MainWindow::MainWindow(bool connectDaemon,QWidget *parent,bool startHidden):QMai
     client_.onPending=[this](bool pending){
         if(pending&&!restarting_)controlStatus_->setText("正在提交/确认参数…");
         updateControlAvailability();
+        if(!pending)QTimer::singleShot(0,this,[this]{maybeAutoRestart();});
     };
+    connect(footerSampleRate_,&QComboBox::currentIndexChanged,this,[this](int){
+        if(applying_||!ready_||restarting_)return;
+        submitSampleRate(footerSampleRate_->currentData().toInt());
+    });
     controlStatus_->setToolTip("控制端同步只表示已读取后端状态，不保证应用音频经过效果链。");
     restartTimer_.setSingleShot(true);
     connect(&restartTimer_,&QTimer::timeout,this,[this]{
@@ -247,15 +259,110 @@ void MainWindow::registerVersionClick() {
     }
 }
 
+static bool isSupportedSampleRate(int rate) {
+    return rate==44100||rate==48000||rate==88200||rate==96000||
+           rate==176400||rate==192000||rate==352800||rate==384000;
+}
+
+void MainWindow::updateOutputStateLabels() {
+    const int active=lastState_.value("sample_rate").toInt(0);
+    const int configured=lastState_.value("configured_sample_rate").toInt(active);
+    if(sampleRateStatus_){
+        QString text=active>0
+            ?(configured!=active?QString("当前引擎 %1 Hz · 已保存 %2 Hz（需重启后端生效）").arg(active).arg(configured)
+                                :QString("当前引擎 %1 Hz").arg(active))
+            :QString("当前引擎采样率 —");
+        const int detectedRate=detectedCurrentRate_.toInt(0);
+        if(detectedRate>0&&active>0&&detectedRate!=active)
+            text+=QString(" · 输出设备 %1 Hz").arg(detectedRate);
+        sampleRateStatus_->setText(text);
+    }
+    if(outputFormatStatus_){
+        if(detectingOutputFormats_){
+            outputFormatStatus_->setText("正在检测新输出设备格式…");
+        }else{
+            QString detail=QString("当前输出设备：%1 · 当前格式 %2 · %3 Hz")
+                .arg(detectedSink_.isEmpty()?QString("—"):detectedSink_,
+                     detectedCurrentFormat_.isEmpty()?QString("—"):detectedCurrentFormat_,
+                     detectedCurrentRate_.isEmpty()?QString("—"):detectedCurrentRate_);
+            if(!detectedFormats_.isEmpty())detail+=" · 支持 "+detectedFormats_.join("/");
+            outputFormatStatus_->setText(detectedSink_.isEmpty()&&detectedCurrentFormat_.isEmpty()&&detectedCurrentRate_.isEmpty()
+                ?QString("当前输出格式 —") : detail);
+        }
+    }
+    if(footerSampleRate_){
+        QSignalBlocker block(footerSampleRate_);
+        const int shown=configured>0?configured:active;
+        const int index=footerSampleRate_->findData(shown);
+        if(index>=0)footerSampleRate_->setCurrentIndex(index);
+        footerSampleRate_->setToolTip(active>0
+            ?QString("当前引擎 %1 Hz · 已保存 %2 Hz；更改后自动重启后端").arg(active).arg(configured>0?configured:active)
+            :QString("切换引擎采样率；更改后自动重启后端"));
+    }
+    if(meterStatus_)meterStatus_->setToolTip(
+        active>0?QString("当前引擎采样率 %1 Hz").arg(active):QString("引擎采样率 —"));
+}
+
+void MainWindow::requestAutoRestart(const QString &reason) {
+    autoRestartPending_=true;
+    autoRestartReason_=reason;
+    QTimer::singleShot(0,this,[this]{maybeAutoRestart();});
+}
+
+void MainWindow::maybeAutoRestart() {
+    if(!autoRestartPending_||restarting_||waitingForBackend_||!client_.synchronized()||client_.pending())
+        return;
+    autoRestartPending_=false;
+    refreshFormatsAfterRestart_=true;
+    if(!autoRestartReason_.isEmpty())report(autoRestartReason_);
+    restartBackend();
+}
+
+void MainWindow::submitSampleRate(int rate) {
+    if(applying_||!ready_||restarting_||rate<=0)return;
+    {
+        QSignalBlocker a(sampleRate_),b(footerSampleRate_);
+        const int i1=sampleRate_?sampleRate_->findData(rate):-1;
+        if(i1>=0)sampleRate_->setCurrentIndex(i1);
+        const int i2=footerSampleRate_?footerSampleRate_->findData(rate):-1;
+        if(i2>=0)footerSampleRate_->setCurrentIndex(i2);
+    }
+    client_.command({{"cmd","set"},{"sample_rate",rate}},[this,rate](bool ok,const auto &){
+        if(!ok)return;
+        const QString message=QString("采样率已设为 %1 Hz；正在自动重启后端…").arg(rate);
+        report(message);
+        requestAutoRestart(message);
+    });
+}
+
 void MainWindow::refreshOutputFormats() {
     if(!client_.synchronized())return;
-    client_.command({{"cmd","output_formats"}},[this](bool ok,const auto &reply){
-        if(!ok||!outputFormat_)return;
+    const bool detectRate=autoRateDetectPending_;
+    autoRateDetectPending_=false;
+    client_.command({{"cmd","output_formats"}},[this,detectRate](bool ok,const auto &reply){
+        if(!ok||!outputFormat_){
+            detectingOutputFormats_=false;
+            updateOutputStateLabels();
+            return;
+        }
         const QString sink=reply.value("sink").toString();
+        const QString currentTarget=lastState_.value("target").toString();
+        if(!sink.isEmpty()&&!currentTarget.isEmpty()&&sink!=currentTarget){
+            // The output device changed while this query was in flight; do
+            // one fresh query instead of painting the old device's values.
+            autoRateDetectPending_=autoRateDetectPending_||detectRate;
+            QTimer::singleShot(0,this,[this]{if(client_.synchronized()&&!restarting_)refreshOutputFormats();});
+            return;
+        }
         const QString currentFormat=reply.value("current_format").toString();
         const QString currentRate=reply.value("current_rate").toString();
         QStringList formats;
         for(const auto &value:reply.value("formats").toArray())formats<<value.toString();
+        detectedSink_=sink;
+        detectedCurrentFormat_=currentFormat;
+        detectedCurrentRate_=currentRate;
+        detectedFormats_=formats;
+        detectingOutputFormats_=false;
         QSignalBlocker block(outputFormat_);
         outputFormat_->clear();
         outputFormat_->addItem("自动（设备最高支持）","AUTO");
@@ -272,12 +379,22 @@ void MainWindow::refreshOutputFormats() {
             index=outputFormat_->findData(configuredOutputFormat_);
         }
         outputFormat_->setCurrentIndex(index>=0?index:0);
-        QString detail=QString("当前输出设备：%1 · 当前格式 %2 · %3 Hz")
-            .arg(sink.isEmpty()?QString("—"):sink,
-                 currentFormat.isEmpty()?QString("—"):currentFormat,
-                 currentRate.isEmpty()?QString("—"):currentRate);
-        if(!formats.isEmpty())detail+=" · 支持 "+formats.join("/");
-        if(outputFormatStatus_)outputFormatStatus_->setText(detail);
+        updateOutputStateLabels();
+        // A newly selected output device may only support a different clock
+        // rate than the saved one (e.g. 48 kHz internal sink after a 384 kHz
+        // USB DAC). Re-save the rate the device actually negotiated and let
+        // the automatic backend restart bring the engine in line.
+        const int rate=currentRate.toInt(0);
+        const int configured=lastState_.value("configured_sample_rate").toInt(
+            lastState_.value("sample_rate").toInt(0));
+        if(detectRate&&rate>0&&isSupportedSampleRate(rate)&&configured>0&&rate!=configured&&
+           !restarting_&&!autoRestartPending_){
+            const QString message=QString("检测到输出设备当前采样率 %1 Hz，正在切换采样率并重启后端…").arg(rate);
+            report(message);
+            client_.command({{"cmd","set"},{"sample_rate",rate}},[this,rate,message](bool setok,const auto &){
+                if(setok)requestAutoRestart(message);
+            });
+        }
     });
 }
 
@@ -527,6 +644,7 @@ void MainWindow::updateControlAvailability() {
     audioSettings_->setEnabled(editable);
     quantumSettings_->setEnabled(editable);
     if(outputFormatSettings_)outputFormatSettings_->setEnabled(editable);
+    if(footerSampleRate_)footerSampleRate_->setEnabled(editable);
     bypass_->setEnabled(editable);
     save_->setEnabled(editable);
     refreshButton_->setEnabled(editable);
@@ -541,7 +659,7 @@ void MainWindow::setReady(bool ready) {
     if (!ready) {
         routeStatus_->setText("路由：—");
         targetLabel_->setText("输出设备：—");
-        meterStatus_->setText("引擎采样率 —");
+        meterStatus_->setText("引擎采样率");
         revisionStatus_->setText("处理状态：—");
         if(envStatus_) envStatus_->setText("未连接");
         if(envTarget_) envTarget_->setText("—");
@@ -576,16 +694,30 @@ void MainWindow::applyState(const QJsonObject &o) {
     }
     const QString target=o.value("target").toString(),description=o.value("target_desc").toString();
     targetDesc_=description.isEmpty()?target:description;
+    const bool targetChanged=formatsTargetSeen_&&target!=lastTargetForFormats_;
+    if(targetChanged&&!target.isEmpty()){
+        // Device changed: drop every old-device value immediately and query
+        // the new sink instead of leaving its predecessor's rates/formats up.
+        detectedSink_.clear();detectedCurrentFormat_.clear();detectedCurrentRate_.clear();detectedFormats_.clear();
+        detectingOutputFormats_=true;
+        autoRateDetectPending_=true;
+        if(outputFormat_){
+            QSignalBlocker block(outputFormat_);
+            outputFormat_->clear();
+            outputFormat_->addItem("自动（设备最高支持）","AUTO");
+            if(configuredOutputFormat_!="AUTO")
+                outputFormat_->addItem(configuredOutputFormat_+"（检测中）",configuredOutputFormat_);
+            const int index=outputFormat_->findData(configuredOutputFormat_);
+            outputFormat_->setCurrentIndex(index>=0?index:0);
+        }
+        QTimer::singleShot(0,this,[this]{if(client_.synchronized()&&!restarting_)refreshOutputFormats();});
+    }
     if(sampleRate_){
         const int active=o.value("sample_rate").toInt(0);
         const int configured=o.value("configured_sample_rate").toInt(active);
         QSignalBlocker block(sampleRate_);
         const int index=sampleRate_->findData(configured);
         if(index>=0)sampleRate_->setCurrentIndex(index);
-        if(sampleRateStatus_)sampleRateStatus_->setText(active>0
-            ?(configured!=active?QString("当前引擎 %1 Hz · 已保存 %2 Hz（需重启后端生效）").arg(active).arg(configured)
-                                :QString("当前引擎 %1 Hz").arg(active))
-            :QString("当前引擎采样率 —"));
     }
     if(outputFormat_){
         configuredOutputFormat_=o.value("output_format").toString("AUTO");
@@ -595,6 +727,8 @@ void MainWindow::applyState(const QJsonObject &o) {
         if(index>=0)outputFormat_->setCurrentIndex(index);
     }
     lastTargetForFormats_=target;
+    formatsTargetSeen_=true;
+    updateOutputStateLabels();
     if(o.contains("preset_path")) presetPath_=o.value("preset_path").toString();
     targetLabel_->setText("输出设备："+(description.isEmpty()?(target.isEmpty()?QString("—"):target):description));
     targetLabel_->setToolTip(target);

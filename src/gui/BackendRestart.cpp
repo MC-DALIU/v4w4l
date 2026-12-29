@@ -9,9 +9,16 @@ void MainWindow::finishBackendRestart(const QString &message) {
     restartTimer_.stop();
     waitingForBackend_ = false;
     restarting_ = false;
+    const bool refreshFormats = refreshFormatsAfterRestart_;
+    refreshFormatsAfterRestart_ = false;
     restartStatus_->setText(message);
     restartStatus_->show();
     updateControlAvailability();
+    if (refreshFormats && ready_ && client_.synchronized()) {
+        QTimer::singleShot(0, this, [this] {
+            if (client_.synchronized() && !restarting_) refreshOutputFormats();
+        });
+    }
 }
 
 void MainWindow::restartBackend() {
