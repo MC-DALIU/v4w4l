@@ -8,7 +8,7 @@ A native Linux reimplementation of the **playback-side DSP** of ViPER4Windows 1.
 running as a PipeWire filter with a Qt6 control panel. 2-channel only, `.vpf` and
 `.irs` compatible, GPL-3.0-only.
 
-Current release: **1.0.0-rc15** — see [Releases](https://github.com/MC-DALIU/v4w4l/releases).
+Current release: **1.0.0-rc16** — see [Releases](https://github.com/MC-DALIU/v4w4l/releases).
 
 ![V4W4L control panel, equalizer page](docs/assets/app-eq-light.png)
 
@@ -104,10 +104,10 @@ Every tagged release ships native packages built in CI (`.github/workflows/packa
 | rpm | `v4w4l-<version>-1.x86_64.rpm` | Fedora container |
 
 ```bash
-sudo pacman -U v4w4l-1.0.0rc15-1-x86_64.pkg.tar.zst   # Arch
-sudo apt install ./v4w4l_1.0.0.rc15_ubuntu24.04_amd64.deb  # Ubuntu 24.04
-sudo apt install ./v4w4l_1.0.0.rc15_debian13_amd64.deb     # Debian 13 (trixie)
-sudo dnf install ./v4w4l-1.0.0rc15-1.x86_64.rpm       # Fedora
+sudo pacman -U v4w4l-1.0.0rc16-1-x86_64.pkg.tar.zst   # Arch
+sudo apt install ./v4w4l_1.0.0.rc16_ubuntu24.04_amd64.deb  # Ubuntu 24.04
+sudo apt install ./v4w4l_1.0.0.rc16_debian13_amd64.deb     # Debian 13 (trixie)
+sudo dnf install ./v4w4l-1.0.0rc16-1.x86_64.rpm       # Fedora
 systemctl --user daemon-reload && systemctl --user enable --now v4w.service
 ```
 

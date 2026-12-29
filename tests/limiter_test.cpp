@@ -167,7 +167,7 @@ int main() {
         }
 
         // 6. Latency tracks the sample rate; invalid rates are sanitised.
-        for (int sr : {44100, 48000, 96000, 192000}) {
+        for (int sr : {44100, 48000, 96000, 192000, 352800, 384000}) {
             v4w::LookaheadLimiter l;
             l.set_sample_rate(sr);
             const int d = static_cast<int>(std::lround(sr * .004));
@@ -232,15 +232,46 @@ int main() {
             require(std::abs(gain_db - 9.7) < .3, "bass raw=7 no longer matches the measured shelf gain");
         }
 
+        // 8b. High sample rates: the lookahead delay grows to 1536 frames at
+        //     384 kHz. Continuous overload must stay bounded and keep the same
+        //     ceiling / low-distortion behaviour without O(delay) per-sample work.
+        for (int sr : {192000, 384000}) {
+            const int delay = static_cast<int>(std::lround(sr * .004));
+            const int frames = delay + sr / 32 + sr + 16;
+            v4w::LookaheadLimiter limiter;
+            limiter.set_sample_rate(sr);
+            std::vector<float> input(frames), out(frames);
+            for (int i = 0; i < frames; ++i)
+                input[i] = static_cast<float>(1.8 * std::sin(2 * 3.141592653589793 * 1000.0 * i / sr));
+            double peak = 0.0;
+            for (int i = 0; i < frames; ++i) {
+                float a = input[i], b = input[i];
+                limiter.process(a, b);
+                out[i] = a;
+                if (i >= delay) peak = std::max(peak, std::abs(static_cast<double>(a)));
+            }
+            require(peak <= v4w::LookaheadLimiter::kCeiling + 2e-6,
+                    "high-rate overload escaped the safety ceiling");
+            std::vector<float> clipped(frames);
+            for (int i = 0; i < frames; ++i)
+                clipped[i] = std::clamp(input[i], -.8912509f, .8912509f);
+            const double old_thd = thd(clipped, sr, 1000, delay + sr / 32);
+            const double new_thd = thd(out, sr, 1000, delay + sr / 32);
+            std::printf("high-rate %d Hz overload: peak %.7f, THD hard %.4f%% -> safety %.4f%%\n",
+                        sr, peak, 100 * old_thd, 100 * new_thd);
+            require(new_thd < old_thd * .25, "high-rate limiter did not reduce hard-clip THD");
+        }
+
         // 9. Overload cost per audio second.
-        for (int sr : {48000}) {
+        for (int sr : {48000, 192000, 384000}) {
             v4w::LookaheadLimiter limiter;
             limiter.set_sample_rate(sr);
             const auto start = std::chrono::steady_clock::now();
             volatile float sink = 0;
-            for (int i = 0; i < sr; ++i) { float a = 2.f, b = 1.f; limiter.process(a, b); sink = a; }
+            const int frames = sr / 4;
+            for (int i = 0; i < frames; ++i) { float a = 2.f, b = 1.f; limiter.process(a, b); sink = a; }
             (void)sink;
-            const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() * 4.0;
             std::printf("continuous overload %dHz: %.4f CPU seconds / 1 audio second\n", sr, elapsed);
         }
         std::printf("PASS: ceiling %.4f, delay, transparency, linkage, block splits, THD, calibration\n",

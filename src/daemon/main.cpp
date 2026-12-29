@@ -247,6 +247,15 @@ bool supported_sample_rate(int rate) {
            rate == 176400 || rate == 192000 || rate == 352800 || rate == 384000;
 }
 
+// Pipeline quantum is measured in frames, so keeping the saved 256 frames at
+// 384 kHz would shrink the graph callback to 0.67 ms. Scale the requested
+// quantum with the active rate to keep the period near the 48 kHz default
+// (~5.3 ms); PipeWire's default clock.max-quantum caps it at 2048 frames.
+int effective_quantum(int configured, int sample_rate) {
+    const int scale = std::max(1, (sample_rate + 47999) / 48000);
+    return std::clamp(configured * scale, 32, 2048);
+}
+
 struct OutputFormatInfo {
     std::string sink;
     std::string current_format;
@@ -1869,6 +1878,7 @@ int main(int argc, char **argv) {
     g.active_sample_rate = g.sample_rate;
     g.chain.set_sample_rate(g.active_sample_rate);
     apply_graph_rate_settings(g.active_sample_rate);
+    const int graph_quantum = effective_quantum(g.quantum, g.active_sample_rate);
 
     pw_init(&argc, &argv);
     g.loop = pw_main_loop_new(nullptr);
@@ -1886,8 +1896,8 @@ int main(int argc, char **argv) {
     g.link_event = pw_loop_add_event(pw_main_loop_get_loop(g.loop), on_link_event, &g);
 
     // Create the virtual sink.
-    const std::string latency = std::to_string(g.quantum) + "/" + std::to_string(g.active_sample_rate);
-    const std::string quantum = std::to_string(g.quantum);
+    const std::string latency = std::to_string(graph_quantum) + "/" + std::to_string(g.active_sample_rate);
+    const std::string quantum = std::to_string(graph_quantum);
     pw_properties *sp = pw_properties_new(
         PW_KEY_NODE_NAME, g.sink_name.c_str(),
         PW_KEY_NODE_DESCRIPTION, "V4W4L Sink",

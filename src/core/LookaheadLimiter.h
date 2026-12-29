@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 
 namespace v4w {
 // Always-on output safety limiter.
@@ -41,6 +42,8 @@ public:
         finite_rate_ = finite;
         delay_ = std::clamp<std::size_t>(
             static_cast<std::size_t>(std::lround(finite * kLookaheadMs / 1000.0)), 1, kCapacity - 1);
+        ramp_ = delay_ > kDetectDelay ? delay_ - kDetectDelay : delay_;
+        if (ramp_ < 1) ramp_ = 1;
         release_ = 1.0 - std::exp(-1.0 / (finite * release_ms_ / 1000.0));
         reset();
     }
@@ -60,10 +63,15 @@ public:
     void reset() {
         left_.fill(0.0f);
         right_.fill(0.0f);
-        schedule_.fill(1.0);
         history_l_.fill(0.0f);
         history_r_.fill(0.0f);
+        dq_count_ = 0;
+        dq_head_ = 0;
+        avg_ring_.fill(1.0);
+        avg_sum_ = static_cast<double>(ramp_);
+        avg_pos_ = 0;
         position_ = 0;
+        time_ = 0;
         gain_ = 1.0;
         mix_ = 0.0;
         initialized_ = false;
@@ -105,25 +113,29 @@ public:
             peak = std::max(peak, std::abs(interpolate(history_r_, phase)));
         }
         peak *= margin_;
+        const double required = peak > ceiling_ ? static_cast<double>(ceiling_) / peak : 1.0;
 
-        if (peak > ceiling_) {
-            const double required = static_cast<double>(ceiling_) / peak;
-            // Each detected peak imposes a gain ceiling on its future output
-            // slot, with a linear ramp leading up to it. Taking the minimum of
-            // overlapping ramps satisfies every peak without a hard attack.
-            const double start = gain_;
-            // Interpolated peaks lag by kDetectDelay samples, so finish the ramp
-            // that many samples earlier and hold the remainder at `required`.
-            const std::size_t ramp = delay_ > kDetectDelay ? delay_ - kDetectDelay : delay_;
-            const double step = (required - start) / static_cast<double>(ramp);
-            auto slot = position_;
-            for (std::size_t ahead = 0; ahead <= delay_; ++ahead) {
-                const double ceiling = ahead >= ramp ? required : start + step * static_cast<double>(ahead);
-                schedule_[slot] = std::min(schedule_[slot], ceiling);
-                if (++slot == length) slot = 0;
-            }
+        // The current sample will be emitted `delay_` ticks from now. Keep a
+        // sliding minimum of the gains required by all pending samples in the
+        // lookahead window, then average that target over the attack ramp so a
+        // sudden peak produces a smooth linear reduction that still completes
+        // `kDetectDelay` samples before the peak reaches the output. Both the
+        // monotonic deque and the moving average are O(1) per sample; the old
+        // per-peak schedule loop was O(delay) (1536 iterations per boosted
+        // sample at 384 kHz) and could not keep up in real time.
+        const double target = push_requirement(required);
+        const double old_average = avg_ring_[avg_pos_];
+        avg_ring_[avg_pos_] = target;
+        avg_sum_ += target - old_average;
+        if (++avg_pos_ >= ramp_) avg_pos_ = 0;
+        const double averaged =
+            std::clamp(avg_sum_ / static_cast<double>(ramp_), 0.0, 1.0);
+        if (averaged < gain_) {
+            gain_ = averaged;
+        } else {
+            const double released = gain_ + (1.0 - gain_) * release_;
+            gain_ = std::min(averaged, released);
         }
-        gain_ = std::min(schedule_[position_], gain_ + (1.0 - gain_) * release_);
 
         // Arm over one lookahead when switching on, fade out over 10 ms when
         // switching off, so the toggle cannot produce a discontinuity.
@@ -134,8 +146,8 @@ public:
 
         left = static_cast<float>(left_[position_] * applied);
         right = static_cast<float>(right_[position_] * applied);
-        schedule_[position_] = 1.0;
         position_ = (position_ + 1) % length;
+        ++time_;
     }
 
 private:
@@ -182,13 +194,41 @@ private:
         return table[static_cast<std::size_t>(phase)];
     }
 
+    // Monotonic deque over the last (delay_ + 1) required-gain values. Returns
+    // their minimum, which is the gain target for the current output sample.
+    double push_requirement(double value) {
+        while (dq_count_ > 0) {
+            const std::size_t back = (dq_head_ + dq_count_ - 1) % kCapacity;
+            if (dq_val_[back] < value) break;
+            --dq_count_;
+        }
+        const std::size_t slot = (dq_head_ + dq_count_) % kCapacity;
+        dq_time_[slot] = time_;
+        dq_val_[slot] = value;
+        ++dq_count_;
+        const uint64_t window = static_cast<uint64_t>(delay_ + 1);
+        const uint64_t keep_from = time_ + 1 >= window ? time_ + 1 - window : 0;
+        while (dq_count_ > 0 && dq_time_[dq_head_] < keep_from) {
+            dq_head_ = (dq_head_ + 1) % kCapacity;
+            --dq_count_;
+        }
+        return dq_val_[dq_head_];
+    }
+
     std::array<float, kCapacity> left_{};
     std::array<float, kCapacity> right_{};
-    std::array<double, kCapacity> schedule_{};
+    std::array<uint64_t, kCapacity> dq_time_{};
+    std::array<double, kCapacity> dq_val_{};
+    std::array<double, kCapacity> avg_ring_{};
     History history_l_{};
     History history_r_{};
     std::size_t delay_ = 192;
+    std::size_t ramp_ = 176;
     std::size_t position_ = 0;
+    std::size_t dq_head_ = 0, dq_count_ = 0;
+    std::size_t avg_pos_ = 0;
+    double avg_sum_ = 176.0;
+    uint64_t time_ = 0;
     double gain_ = 1.0;
     double mix_ = 0.0, enable_step_ = 1.0 / 192.0, disable_step_ = 1.0 / 480.0;
     bool initialized_ = false;

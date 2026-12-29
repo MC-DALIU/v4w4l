@@ -59,7 +59,48 @@ int main() {
                     std::abs(ratio - 1.0) < 0.08 ? "PASS" : "FAIL");
         if (std::abs(ratio - 1.0) >= 0.08) rate_ok = false;
     }
+    // Partitioned block timing and streaming must be independent of the
+    // callback size and must not insert periodic zero gaps when a quantum does
+    // not divide the FFT block. Also keep the convolution lookahead near a
+    // constant time (~10.7 ms) instead of growing 8x at 384 kHz.
+    bool streaming_ok = true;
+    for (double rate : {48000.0, 192000.0, 384000.0}) {
+        v4w::StereoConvolver probe;
+        if (!probe.load_wav(wav, rate, 1.0f)) { streaming_ok = false; break; }
+        const double latency_ms = 1000.0 * static_cast<double>(probe.latency_frames()) / rate;
+        if (probe.latency_frames() == 0 || latency_ms < 9.0 || latency_ms > 12.0) {
+            std::printf("conv latency %.0f Hz: %.2f ms FAIL\n", rate, latency_ms);
+            streaming_ok = false;
+        }
+        const uint32_t frames = static_cast<uint32_t>(rate / 5.0);
+        std::vector<float> ref_l(frames), ref_r(frames);
+        for (uint32_t i = 0; i < frames; ++i) {
+            ref_l[i] = ref_r[i] = static_cast<float>(0.1 * std::sin(2.0 * 3.141592653589793 * 1000.0 * i / rate));
+        }
+        v4w::StereoConvolver reference;
+        if (!reference.load_wav(wav, rate, 1.0f)) { streaming_ok = false; break; }
+        reference.process(ref_l.data(), ref_r.data(), frames);
+        for (uint32_t chunk : {128u, 300u, 1000u}) {
+            std::vector<float> l(frames), r(frames);
+            for (uint32_t i = 0; i < frames; ++i)
+                l[i] = r[i] = static_cast<float>(0.1 * std::sin(2.0 * 3.141592653589793 * 1000.0 * i / rate));
+            v4w::StereoConvolver conv;
+            if (!conv.load_wav(wav, rate, 1.0f)) { streaming_ok = false; break; }
+            for (uint32_t off = 0; off < frames; off += chunk)
+                conv.process(l.data() + off, r.data() + off, std::min(chunk, frames - off));
+            double max_diff = 0.0;
+            for (uint32_t i = 0; i < frames; ++i)
+                max_diff = std::max(max_diff, static_cast<double>(std::fabs(l[i] - ref_l[i])));
+            if (max_diff > 1e-6) {
+                std::printf("conv %.0f Hz chunk %u differs by %.6f FAIL\n", rate, chunk, max_diff);
+                streaming_ok = false;
+                break;
+            }
+        }
+    }
+    std::printf("conv streaming/latency: %s\n", streaming_ok ? "PASS" : "FAIL");
+
     std::remove(wav.c_str());
-    if (!rate_ok) return 1;
+    if (!rate_ok || !streaming_ok) return 1;
     return 0;
 }

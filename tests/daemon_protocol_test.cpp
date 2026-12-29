@@ -160,6 +160,13 @@ int main() {
         require(client.request({{"cmd", "set"}, {"conv_gain", 0.25}}).value("ok", false), "live IR gain change");
         require(capture_params(&client.demo, captured, revision) && std::abs(captured.conv_gain - 0.25f) < 1e-6f,
                 "live IR gain not captured");
+        for (const auto &[rate, expected] : std::initializer_list<std::pair<int, int>>{
+                 {44100, 256}, {48000, 256}, {88200, 512}, {96000, 512},
+                 {176400, 1024}, {192000, 1024}, {352800, 2048}, {384000, 2048}}) {
+            require(effective_quantum(256, rate) == expected,
+                    "graph quantum did not scale for " + std::to_string(rate) + " Hz");
+        }
+        require(effective_quantum(2048, 384000) == 2048, "graph quantum exceeded PipeWire max");
         const auto previous = captured;
         client.demo.parameter_epoch.fetch_add(1);
         require(!capture_params(&client.demo, captured, revision), "odd epoch published partial params");
@@ -171,9 +178,13 @@ int main() {
         captured.spatial_enabled = captured.vhe_enabled = false;
         captured.pre = captured.post = 1.0f; captured.pan = 0; captured.anti_clip = false;
         v4w::DspChain chain; chain.set_sample_rate(48000);
-        std::vector<float> left(512, 0.0f), right(512, 0.0f); left[0] = 0.1f;
-        chain.process(captured, left.data(), right.data(), 512);
-        require(std::abs(left[192] - 0.025f) < 1e-5f, "loaded IR not audible through daemon params");
+        // Block convolution holds 511 samples (512-frame partition minus one)
+        // and the safety lookahead delays 4 ms (192 frames at 48 kHz).
+        const int impulse_at = 511 + 192;
+        std::vector<float> left(1024, 0.0f), right(1024, 0.0f); left[0] = 0.1f;
+        chain.process(captured, left.data(), right.data(), 1024);
+        require(std::abs(left[impulse_at] - 0.025f) < 1e-5f,
+                "loaded IR not audible through daemon params");
         const std::string invalid_config_root = std::string(directory) + "/not-a-directory";
         { std::ofstream marker(invalid_config_root); marker << "file blocks config directory"; }
         setenv("XDG_CONFIG_HOME", invalid_config_root.c_str(), 1);
