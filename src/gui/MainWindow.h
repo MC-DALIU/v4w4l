@@ -98,6 +98,7 @@ private:
     void setupTray();
     void refreshOutputFormats();
     void updateOutputStateLabels();
+    void updateSampleRateOptions();
     void submitSampleRate(int rate);
     void requestAutoRestart(const QString &reason);
     void maybeAutoRestart();
@@ -139,6 +140,7 @@ private:
     QString configuredOutputFormat_="AUTO", lastTargetForFormats_;
     QString detectedSink_, detectedCurrentFormat_, detectedCurrentRate_;
     QStringList detectedFormats_;
+    QList<int> detectedRates_;
     bool formatsTargetSeen_=false, autoRateDetectPending_=false, detectingOutputFormats_=false;
     bool autoRestartPending_=false, refreshFormatsAfterRestart_=false;
     QString autoRestartReason_;

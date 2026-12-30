@@ -33,6 +33,7 @@
 #include <cmath>
 #include <thread>
 #include <filesystem>
+#include <fstream>
 #include <sys/socket.h>
 #include <sys/file.h>
 #include <fcntl.h>
@@ -262,6 +263,7 @@ struct OutputFormatInfo {
     std::string current_format;
     std::string current_rate;
     std::vector<std::string> formats;
+    std::vector<int> rates;
 };
 
 // Ask the running PipeWire graph for the target sink's current format and
@@ -273,6 +275,7 @@ OutputFormatInfo query_output_formats(Demo *d) {
     if (d->target_name.empty()) return info;
     const std::string dump = run_capture("pw-dump 2>/dev/null");
     if (dump.empty()) return info;
+    std::string alsa_card;
     try {
         const auto document = nlohmann::json::parse(dump);
         for (const auto &object : document) {
@@ -287,8 +290,36 @@ OutputFormatInfo query_output_formats(Demo *d) {
                 if (std::find(info.formats.begin(), info.formats.end(), value) == info.formats.end())
                     info.formats.push_back(value);
             };
+            auto add_rate = [&info](int rate) {
+                if (!supported_sample_rate(rate)) return;
+                if (std::find(info.rates.begin(), info.rates.end(), rate) == info.rates.end())
+                    info.rates.push_back(rate);
+            };
+            auto card_value = [&props](const char *key) -> std::string {
+                const auto it = props.find(key);
+                if (it == props.end()) return {};
+                if (it->is_string()) return it->get<std::string>();
+                if (it->is_number_integer()) return std::to_string(it->get<int>());
+                return {};
+            };
+            alsa_card = card_value("api.alsa.pcm.card");
+            if (alsa_card.empty()) alsa_card = card_value("alsa.card");
             for (const auto &entry : params.value("EnumFormat", nlohmann::json::array())) {
-                if (!entry.is_object() || !entry.contains("format")) continue;
+                if (!entry.is_object()) continue;
+                const auto &rate = entry.value("rate", nlohmann::json::object());
+                if (rate.is_number_integer()) {
+                    add_rate(rate.get<int>());
+                } else if (rate.is_object()) {
+                    const int lo = rate.value("min", rate.value("default", 0));
+                    const int hi = rate.value("max", rate.value("default", 0));
+                    if (lo > 0 && hi >= lo) {
+                        for (int candidate : {44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000})
+                            if (candidate >= lo && candidate <= hi) add_rate(candidate);
+                    } else if (rate.contains("default") && rate["default"].is_number_integer()) {
+                        add_rate(rate["default"].get<int>());
+                    }
+                }
+                if (!entry.contains("format")) continue;
                 const auto &format = entry["format"];
                 if (format.is_string()) add_format(format.get<std::string>());
                 else if (format.is_object()) {
@@ -309,6 +340,43 @@ OutputFormatInfo query_output_formats(Demo *d) {
     } catch (const std::exception &e) {
         std::fprintf(stderr, "[v4wd] output format query failed: %s\n", e.what());
     }
+    // For USB/ALSA PCM devices /proc/asound/cardN/stream0 lists every rate
+    // the playback altset actually supports. PipeWire's EnumFormat is often
+    // constrained to a single rate (or to the current graph rate), so prefer
+    // this authoritative list when it is available.
+    if (!alsa_card.empty()) {
+        std::ifstream stream0("/proc/asound/card" + alsa_card + "/stream0");
+        if (stream0) {
+            std::vector<int> stream_rates;
+            std::string line;
+            bool in_playback = false;
+            while (std::getline(stream0, line)) {
+                if (line.find("Playback:") != std::string::npos) { in_playback = true; continue; }
+                if (line.find("Capture:") != std::string::npos) { in_playback = false; continue; }
+                if (!in_playback) continue;
+                const auto pos = line.find("Rates:");
+                if (pos == std::string::npos) continue;
+                const std::string rest = line.substr(pos + 6);
+                size_t i = 0;
+                while (i < rest.size()) {
+                    while (i < rest.size() && !std::isdigit(static_cast<unsigned char>(rest[i]))) ++i;
+                    if (i >= rest.size()) break;
+                    int value = 0;
+                    while (i < rest.size() && std::isdigit(static_cast<unsigned char>(rest[i])))
+                        value = value * 10 + (rest[i++] - '0');
+                    if (supported_sample_rate(value) &&
+                        std::find(stream_rates.begin(), stream_rates.end(), value) == stream_rates.end())
+                        stream_rates.push_back(value);
+                }
+            }
+            if (!stream_rates.empty()) info.rates = stream_rates;
+        }
+    }
+    if (info.rates.empty() && !info.current_rate.empty()) {
+        const int current = std::atoi(info.current_rate.c_str());
+        if (supported_sample_rate(current)) info.rates.push_back(current);
+    }
+    std::sort(info.rates.begin(), info.rates.end());
     // pw-dump omits Format[] while an idle ALSA node is suspended. The Pulse
     // monitor still reports the negotiated sample spec, which is what the UI
     // needs to detect that a newly selected device is actually running at a
@@ -869,10 +937,12 @@ void handle_client(Demo *d, int c) {
                         pw_loop_signal_event(pw_main_loop_get_loop(d->loop), d->link_event);
                 } else if (cmd == "output_formats") {
                     const auto info = query_output_formats(d);
+                    nlohmann::json rates = nlohmann::json::array();
+                    for (int rate : info.rates) rates.push_back(rate);
                     reply = {{"ok", true}, {"sink", info.sink},
                              {"current_format", info.current_format},
                              {"current_rate", info.current_rate},
-                             {"formats", info.formats}};
+                             {"formats", info.formats}, {"rates", rates}};
                 } else if (cmd == "load_preset") {
                     v4w::VpfPreset preset;
                     const std::string path = j.value("path", "");

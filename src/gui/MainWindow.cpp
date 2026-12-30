@@ -7,6 +7,7 @@
 #include "DebugDialog.h"
 #include "StereoMeter.h"
 #include <QAction>
+#include <algorithm>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QEvent>
@@ -303,6 +304,32 @@ void MainWindow::updateOutputStateLabels() {
         active>0?QString("当前引擎采样率 %1 Hz").arg(active):QString("引擎采样率 —"));
 }
 
+void MainWindow::updateSampleRateOptions() {
+    const int active=lastState_.value("sample_rate").toInt(0);
+    const int configured=lastState_.value("configured_sample_rate").toInt(active);
+    QList<int> rates=detectedRates_;
+    if(rates.isEmpty()){
+        for(int rate:{44100,48000,88200,96000,176400,192000,352800,384000})rates<<rate;
+    }
+    auto fill=[&](QComboBox *combo){
+        if(!combo)return;
+        QSignalBlocker block(combo);
+        combo->clear();
+        for(int rate:rates)combo->addItem(QString::number(rate)+" Hz",rate);
+        // Keep the saved/active value visible while a newly detected device
+        // is about to be switched; it is removed again after the refresh.
+        for(int extra:{configured,active}){
+            if(extra>0&&combo->findData(extra)<0)
+                combo->addItem(QString::number(extra)+" Hz（当前设备可能不支持）",extra);
+        }
+        const int shown=configured>0?configured:active;
+        const int index=combo->findData(shown);
+        if(index>=0)combo->setCurrentIndex(index);
+    };
+    fill(sampleRate_);
+    fill(footerSampleRate_);
+}
+
 void MainWindow::requestAutoRestart(const QString &reason) {
     autoRestartPending_=true;
     autoRestartReason_=reason;
@@ -362,7 +389,14 @@ void MainWindow::refreshOutputFormats() {
         detectedCurrentFormat_=currentFormat;
         detectedCurrentRate_=currentRate;
         detectedFormats_=formats;
+        detectedRates_.clear();
+        for(const auto &value:reply.value("rates").toArray()){
+            const int rate=value.toInt(0);
+            if(rate>0&&!detectedRates_.contains(rate))detectedRates_<<rate;
+        }
+        std::sort(detectedRates_.begin(),detectedRates_.end());
         detectingOutputFormats_=false;
+        updateSampleRateOptions();
         QSignalBlocker block(outputFormat_);
         outputFormat_->clear();
         outputFormat_->addItem("自动（设备最高支持）","AUTO");
@@ -694,13 +728,14 @@ void MainWindow::applyState(const QJsonObject &o) {
     }
     const QString target=o.value("target").toString(),description=o.value("target_desc").toString();
     targetDesc_=description.isEmpty()?target:description;
-    const bool targetChanged=formatsTargetSeen_&&target!=lastTargetForFormats_;
-    if(targetChanged&&!target.isEmpty()){
-        // Device changed: drop every old-device value immediately and query
-        // the new sink instead of leaving its predecessor's rates/formats up.
-        detectedSink_.clear();detectedCurrentFormat_.clear();detectedCurrentRate_.clear();detectedFormats_.clear();
+    const bool targetChanged=(!formatsTargetSeen_||target!=lastTargetForFormats_)&&!target.isEmpty();
+    if(targetChanged){
+        // First sync or device change: drop every old-device value immediately
+        // and query the sink instead of leaving its predecessor's rates/formats up.
+        detectedSink_.clear();detectedCurrentFormat_.clear();detectedCurrentRate_.clear();detectedFormats_.clear();detectedRates_.clear();
         detectingOutputFormats_=true;
         autoRateDetectPending_=true;
+        updateSampleRateOptions();
         if(outputFormat_){
             QSignalBlocker block(outputFormat_);
             outputFormat_->clear();

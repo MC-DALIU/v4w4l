@@ -66,6 +66,12 @@ private:
           {"sv_target",-18.},{"sv_max_gain",4.},{"sv_strength",.5},{"bass_spk",60},{"reverb_room",.5},{"reverb_damp",.5},{"reverb_wet",.3},{"reverb_width",.7},{"spatial_width",1.},{"conv_gain",1.},
           {"output_ceiling_db",-1.0},{"output_safety_enabled",true},{"quantum",256},{"active_quantum",256},{"process_quantum",256},{"sample_rate",48000},{"input_peak",.2},{"output_peak",.15},{"input_peak_l",.2},{"input_peak_r",.04},{"output_peak_l",.7},{"output_peak_r",.25},{"input_linked",true},{"output_linked",true},{"target","test.output"},{"target_desc","测试音频设备"},{"control_revision",3},{"applied_revision",3}};
     }
+    static QJsonObject formatsReply(const QJsonObject &request) {
+        return QJsonObject{{"ok",true},{"request_id",request.value("request_id")},
+            {"sink","test.output"},{"current_format","S32LE"},{"current_rate","48000"},
+            {"formats",QJsonArray{"S32LE","S24LE","S16LE"}},
+            {"rates",QJsonArray{44100,48000,88200,96000,176400,192000,352800,384000}}};
+    }
 private slots:
     void initTestCase() {
         // Keep every test away from the real user configuration: the GUI
@@ -287,6 +293,11 @@ private slots:
             socket->write(QJsonDocument(reply).toJson(QJsonDocument::Compact)+'\n');socket->flush();
         };
         respond(peer);QTRY_VERIFY(window.ready_);
+        QTRY_VERIFY(peer->canReadLine());
+        const auto formats=QJsonDocument::fromJson(peer->readLine()).object();
+        QCOMPARE(formats.value("cmd").toString(),QString("output_formats"));
+        peer->write(QJsonDocument(formatsReply(formats)).toJson(QJsonDocument::Compact)+'\n');peer->flush();
+        QCoreApplication::processEvents();
         window.findChild<QAbstractButton *>("restartBackend")->click();
         QTRY_VERIFY(server.hasPendingConnections());auto *replacement=server.nextPendingConnection();
         QTRY_VERIFY(replacement->canReadLine());
@@ -503,6 +514,10 @@ private slots:
         auto reply=state();reply.insert("request_id",initial.value("request_id"));
         peer->write(QJsonDocument(reply).toJson(QJsonDocument::Compact)+'\n');peer->flush();
         QTRY_VERIFY(window.ready_);
+        QTRY_VERIFY(peer->canReadLine());
+        const auto formats=QJsonDocument::fromJson(peer->readLine()).object();
+        QCOMPARE(formats.value("cmd").toString(),QString("output_formats"));
+        peer->write(QJsonDocument(formatsReply(formats)).toJson(QJsonDocument::Compact)+'\n');peer->flush();
         auto *list=window.findChild<QListWidget *>("globalPresetList");QVERIFY(list);
         QCOMPARE(list->count(),1);
         QVERIFY(list->item(0)->text().contains("beta"));
@@ -523,6 +538,11 @@ private slots:
         auto reply=state();reply.insert("request_id",initial.value("request_id"));
         peer->write(QJsonDocument(reply).toJson(QJsonDocument::Compact)+'\n');peer->flush();
         QTRY_VERIFY(window.ready_);
+        QTRY_VERIFY(peer->canReadLine());
+        const auto formats=QJsonDocument::fromJson(peer->readLine()).object();
+        QCOMPARE(formats.value("cmd").toString(),QString("output_formats"));
+        peer->write(QJsonDocument(formatsReply(formats)).toJson(QJsonDocument::Compact)+'\n');peer->flush();
+        QCoreApplication::processEvents();
         window.presetPath_="/tmp/keep.json";
         window.resetAllEffects(false);
         QTRY_VERIFY(peer->canReadLine());
@@ -541,6 +561,8 @@ private slots:
         QTemporaryDir dir;QLocalServer server;QVERIFY(server.listen(dir.filePath("save.sock")));MainWindow window(false);
         window.client_.start(server.fullServerName());QTRY_VERIFY(server.hasPendingConnections());auto *peer=server.nextPendingConnection();
         QTRY_VERIFY(peer->canReadLine());auto initial=QJsonDocument::fromJson(peer->readLine()).object();auto reply=state();reply.insert("request_id",initial.value("request_id"));peer->write(QJsonDocument(reply).toJson(QJsonDocument::Compact)+'\n');peer->flush();QTRY_VERIFY(window.ready_);
+        QTRY_VERIFY(peer->canReadLine());auto formats=QJsonDocument::fromJson(peer->readLine()).object();QCOMPARE(formats.value("cmd").toString(),QString("output_formats"));
+        peer->write(QJsonDocument(formatsReply(formats)).toJson(QJsonDocument::Compact)+'\n');peer->flush();QCoreApplication::processEvents();
         window.setModified(true);window.saveGlobalToPath(dir.filePath("effects.json"),false);
         QTRY_VERIFY(peer->canReadLine());auto save=QJsonDocument::fromJson(peer->readLine()).object();QCOMPARE(save.value("cmd").toString(),"save_json");QCOMPARE(save.value("scope").toString(),"effects");
         window.edit("pan",.2);
@@ -552,6 +574,8 @@ private slots:
         QTemporaryDir dir;QLocalServer server;QVERIFY(server.listen(dir.filePath("vpf.sock")));MainWindow window(false);
         window.client_.start(server.fullServerName());QTRY_VERIFY(server.hasPendingConnections());auto *peer=server.nextPendingConnection();
         QTRY_VERIFY(peer->canReadLine());auto initial=QJsonDocument::fromJson(peer->readLine()).object();auto reply=state();reply.insert("request_id",initial.value("request_id"));peer->write(QJsonDocument(reply).toJson(QJsonDocument::Compact)+'\n');peer->flush();QTRY_VERIFY(window.ready_);
+        QTRY_VERIFY(peer->canReadLine());auto formats=QJsonDocument::fromJson(peer->readLine()).object();QCOMPARE(formats.value("cmd").toString(),QString("output_formats"));
+        peer->write(QJsonDocument(formatsReply(formats)).toJson(QJsonDocument::Compact)+'\n');peer->flush();QCoreApplication::processEvents();
         window.setModified(true);
         const QString target=dir.filePath("compat preset.vpf");
         window.saveGlobalToPath(target,true);
@@ -675,6 +699,13 @@ private slots:
         auto reply=oldState;reply.insert("request_id",initial.value("request_id"));
         replyJson(peer,reply);
         QTRY_VERIFY(window.ready_);
+        auto initialFormats=readLine(peer);QVERIFY(!initialFormats.isEmpty());
+        QCOMPARE(initialFormats.value("cmd").toString(),QString("output_formats"));
+        replyJson(peer,QJsonObject{{"ok",true},{"request_id",initialFormats.value("request_id")},
+            {"sink","old.output"},{"current_format","S32LE"},{"current_rate","384000"},
+            {"formats",QJsonArray{"S32LE","S24LE","S16LE"}},
+            {"rates",QJsonArray{44100,48000,88200,96000,176400,192000,352800,384000}}});
+        QCoreApplication::processEvents();
         // Simulate the daemon reporting a new output device (48 kHz internal
         // sink) while the engine was saved at 384 kHz.
         auto newState=oldState;
@@ -684,7 +715,7 @@ private slots:
         QCOMPARE(formatsReq.value("cmd").toString(),QString("output_formats"));
         replyJson(peer,QJsonObject{{"ok",true},{"request_id",formatsReq.value("request_id")},
             {"sink","new.output"},{"current_format","S32LE"},{"current_rate","48000"},
-            {"formats",QJsonArray{"S32LE"}}});
+            {"formats",QJsonArray{"S32LE"}},{"rates",QJsonArray{48000}}});
         // The new device is detected at 48 kHz: the GUI saves that rate.
         auto rateSet=readLine(peer);QVERIFY(!rateSet.isEmpty());
         QCOMPARE(rateSet.value("cmd").toString(),QString("set"));
@@ -709,17 +740,35 @@ private slots:
         QCOMPARE(refresh.value("cmd").toString(),QString("output_formats"));
         replyJson(restarted,QJsonObject{{"ok",true},{"request_id",refresh.value("request_id")},
             {"sink","new.output"},{"current_format","S32LE"},{"current_rate","48000"},
-            {"formats",QJsonArray{"S32LE","S24LE","S16LE"}}});
+            {"formats",QJsonArray{"S32LE","S24LE","S16LE"}},{"rates",QJsonArray{48000}}});
         QTRY_COMPARE(window.findChild<QComboBox *>("sampleRate")->currentData().toInt(),48000);
-        QTRY_COMPARE(window.findChild<QComboBox *>("footerSampleRate")->currentData().toInt(),48000);
+        auto *footer=window.findChild<QComboBox *>("footerSampleRate");
+        QVERIFY(footer);
+        QTRY_COMPARE(footer->currentData().toInt(),48000);
+        // The new device only supports 48 kHz: the selector must drop the
+        // old device's 88.2/96/192/384 kHz entries.
+        QTRY_COMPARE(footer->count(),1);
+        QCOMPARE(window.findChild<QComboBox *>("sampleRate")->count(),1);
         auto *rateStatus=window.findChild<QLabel *>("sampleRateStatus");
         QVERIFY(rateStatus);QVERIFY(rateStatus->text().contains("48000"));
         auto *formatStatus=window.findChild<QLabel *>("outputFormatStatus");
         QVERIFY(formatStatus);QVERIFY(formatStatus->text().contains("new.output"));
         QVERIFY(formatStatus->text().contains("S32LE"));
         QVERIFY(formatStatus->text().contains("48000"));
-        // A quick change from the footer dropdown also saves and restarts.
-        auto *footer=window.findChild<QComboBox *>("footerSampleRate");
+        // Switch to a device that really supports more rates, then verify the
+        // footer dropdown's quick change saves and restarts.
+        auto wideState=afterRestart;
+        wideState.remove("request_id");
+        wideState.insert("target","wide.output");wideState.insert("target_desc","宽采样率设备");
+        window.previewState(wideState);
+        auto wideFormats=readLine(restarted);QVERIFY(!wideFormats.isEmpty());
+        QCOMPARE(wideFormats.value("cmd").toString(),QString("output_formats"));
+        replyJson(restarted,QJsonObject{{"ok",true},{"request_id",wideFormats.value("request_id")},
+            {"sink","wide.output"},{"current_format","S32LE"},{"current_rate","48000"},
+            {"formats",QJsonArray{"S32LE","S24LE","S16LE"}},
+            {"rates",QJsonArray{44100,48000,88200,96000,176400,192000,352800,384000}}});
+        QTRY_COMPARE(footer->count(),8);
+        QCoreApplication::processEvents();
         footer->setCurrentIndex(footer->findData(96000));
         auto quick=readLine(restarted);QVERIFY(!quick.isEmpty());
         QCOMPARE(quick.value("cmd").toString(),QString("set"));
@@ -727,20 +776,21 @@ private slots:
         replyJson(restarted,QJsonObject{{"ok",true},{"request_id",quick.value("request_id")}});
         auto confirm2=readLine(restarted);QVERIFY(!confirm2.isEmpty());
         QCOMPARE(confirm2.value("cmd").toString(),QString("get"));
-        auto c2=afterRestart;c2.insert("configured_sample_rate",96000);c2.insert("request_id",confirm2.value("request_id"));
+        auto c2=wideState;c2.insert("configured_sample_rate",96000);c2.insert("request_id",confirm2.value("request_id"));
         replyJson(restarted,c2);
         QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(),3000);
         auto *third=server.nextPendingConnection();
         auto hello3=readLine(third);QVERIFY(!hello3.isEmpty());
         QCOMPARE(hello3.value("cmd").toString(),QString("get"));
-        auto s3=afterRestart;s3.insert("sample_rate",96000);s3.insert("configured_sample_rate",96000);s3.insert("request_id",hello3.value("request_id"));
+        auto s3=wideState;s3.insert("sample_rate",96000);s3.insert("configured_sample_rate",96000);s3.insert("request_id",hello3.value("request_id"));
         replyJson(third,s3);
         QTRY_VERIFY(window.ready_&&!window.restarting_);
         auto refresh3=readLine(third);QVERIFY(!refresh3.isEmpty());
         QCOMPARE(refresh3.value("cmd").toString(),QString("output_formats"));
         replyJson(third,QJsonObject{{"ok",true},{"request_id",refresh3.value("request_id")},
-            {"sink","new.output"},{"current_format","S32LE"},{"current_rate","96000"},
-            {"formats",QJsonArray{"S32LE","S24LE","S16LE"}}});
+            {"sink","wide.output"},{"current_format","S32LE"},{"current_rate","96000"},
+            {"formats",QJsonArray{"S32LE","S24LE","S16LE"}},
+            {"rates",QJsonArray{44100,48000,88200,96000,176400,192000,352800,384000}}});
         QTRY_COMPARE(window.findChild<QComboBox *>("sampleRate")->currentData().toInt(),96000);
         QTRY_COMPARE(footer->currentData().toInt(),96000);
         // Changing bit depth also saves and automatically restarts the backend.
@@ -764,8 +814,9 @@ private slots:
         auto refresh4=readLine(fourth);QVERIFY(!refresh4.isEmpty());
         QCOMPARE(refresh4.value("cmd").toString(),QString("output_formats"));
         replyJson(fourth,QJsonObject{{"ok",true},{"request_id",refresh4.value("request_id")},
-            {"sink","new.output"},{"current_format","S24LE"},{"current_rate","96000"},
-            {"formats",QJsonArray{"S32LE","S24LE","S16LE"}}});
+            {"sink","wide.output"},{"current_format","S24LE"},{"current_rate","96000"},
+            {"formats",QJsonArray{"S32LE","S24LE","S16LE"}},
+            {"rates",QJsonArray{44100,48000,88200,96000,176400,192000,352800,384000}}});
         QTRY_COMPARE(formatCombo->currentData().toString(),QString("S24LE"));
         QVERIFY(window.findChild<QLabel *>("outputFormatStatus")->text().contains("S24LE"));
         QFile restarts(marker);QVERIFY(restarts.open(QIODevice::ReadOnly));
