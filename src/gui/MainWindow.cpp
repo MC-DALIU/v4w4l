@@ -118,7 +118,7 @@ MainWindow::MainWindow(bool connectDaemon,QWidget *parent,bool startHidden):QMai
     // push that entry to the bottom of the list.
     navigation_->setUniformItemSizes(false);
     navigation_->addItems({"均衡器","音色","动态","空间","卷积","预设","设置","高级"});
-    navigation_->setSpacing(4);
+    navigation_->setSpacing(2);
     // A spacer row pushes the About entry to the bottom of the same list. Using
     // one list keeps the frame, rounded corners and selection colours identical;
     // a second list looked like a different widget under the KDE style.

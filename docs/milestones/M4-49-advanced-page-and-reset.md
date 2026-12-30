@@ -26,6 +26,10 @@
 - CI 工作流在 ctest 失败时会把失败摘要写入 check-run annotations，便于直接定位失败用例。
 - rc20 的 Fedora 仍仅 `gui_ui` 失败（3.08s）。rc21 为 Fedora job 补装 `fontconfig dejavu-sans-fonts`
   （与 Arch/Debian 一致，避免无字体环境下的 GUI 布局断言差异），并扩展注解匹配 `FAIL!/Actual/Expected/Loc:`。
+- 本地用 `env -i LANG=C LC_ALL=C QT_QPA_PLATFORM=offscreen ./build/gui_ui_test` 复现了 Fedora 的
+  失败：`navigationSpacerTracksResize` 在 900×600 最小窗口下，新增「高级」后 9 个导航项 +
+  原间距在 C locale 字体度量下总高度超过侧栏，导致关于行无法贴底。rc22 将导航项间距从 4 调到 2，
+  该环境下 30 passed / 0 failed。
 
 ## 验证
 
