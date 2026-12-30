@@ -3,7 +3,7 @@
 #include "gui/EqEditor.h"
 #include "gui/EqPresetStore.h"
 #include "gui/MainWindow.h"
-#include "gui/DebugDialog.h"
+#include "gui/DebugPanel.h"
 #include "gui/ParameterControl.h"
 #include "core/DebugParams.h"
 #include "gui/NavigationDelegate.h"
@@ -39,6 +39,8 @@
 #include <QDir>
 #include <QGroupBox>
 #include <QMenu>
+#include <QMessageBox>
+#include <QTimer>
 #include <QSystemTrayIcon>
 #include <cmath>
 using namespace v4w::gui;
@@ -218,8 +220,8 @@ private slots:
     void aboutPageShowsVersionLicenseAndDiagnostics() {
         MainWindow window(false);window.show();
         auto *navigation=window.findChild<QListWidget *>("navigation");QVERIFY(navigation);
-        QVERIFY(MainWindow::pageCount==8);
-        // 7 pages + one non-interactive spacer + About, all inside one list so
+        QVERIFY(MainWindow::pageCount==9);
+        // 8 pages + one non-interactive spacer + About, all inside one list so
         // the frame/selection styling is identical for every entry.
         QCOMPARE(navigation->count(),int(MainWindow::AboutPage)+2);
         const int spacerRow=int(MainWindow::AboutPage);
@@ -822,41 +824,36 @@ private slots:
         QFile restarts(marker);QVERIFY(restarts.open(QIODevice::ReadOnly));
         QCOMPARE(restarts.readAll().count('\n'),3);
     }
-    void debugConsoleUnlocksBySevenClicksAndShowsState() {
+    void advancedPageHostsDebugControls() {
         MainWindow window(false);
+        window.previewState(state());
         window.show();
-        window.setPage(MainWindow::AboutPage);
+        QVERIFY(MainWindow::pageCount==9);
+        window.setPage(MainWindow::AdvancedPage);
         QCoreApplication::processEvents();
-        auto *version=window.findChild<QLabel *>("aboutVersion");
-        QVERIFY(version);
-        QVERIFY(!window.findChild<DebugDialog *>());
-        for (int i = 0; i < 6; ++i) { QTest::mouseClick(version, Qt::LeftButton); QCoreApplication::processEvents(); }
-        QVERIFY(!window.findChild<DebugDialog *>());
-        QTest::mouseClick(version, Qt::LeftButton);
-        QCoreApplication::processEvents();
-        auto *dialog=window.findChild<DebugDialog *>();
-        QVERIFY(dialog);
-        QVERIFY(dialog->isVisible());
+        QCOMPARE(window.pages_->currentIndex(),int(MainWindow::AdvancedPage));
+        auto *panel=window.findChild<DebugPanel *>("debugPanel");
+        QVERIFY(panel);
         // Every spec has a spin box, and daemon state updates the controls.
-        QCOMPARE(dialog->findChildren<QDoubleSpinBox *>().size(), int(v4w::kDebugParamCount));
+        QCOMPARE(panel->findChildren<QDoubleSpinBox *>().size(), int(v4w::kDebugParamCount));
         auto withDebug=state();
         QJsonObject debug{{"eq_q", 2.75}, {"limiter_release_ms", 42.0}};
         withDebug.insert("debug", debug);
         window.previewState(withDebug);
-        QCOMPARE(dialog->currentDebug().value("eq_q").toDouble(), 2.75);
-        QCOMPARE(dialog->currentDebug().value("limiter_release_ms").toDouble(), 42.0);
+        QCOMPARE(panel->currentDebug().value("eq_q").toDouble(), 2.75);
+        QCOMPARE(panel->currentDebug().value("limiter_release_ms").toDouble(), 42.0);
 
-        // Each debug field now uses ParameterControl: a slider for coarse jumps
+        // Each debug field uses ParameterControl: a slider for coarse jumps
         // plus an editable spin box. Dragging the slider must reach the range
         // ends in one move.
-        auto *eqControl=dynamic_cast<ParameterControl *>(dialog->findChild<QWidget *>("debug_eq_q"));
+        auto *eqControl=dynamic_cast<ParameterControl *>(panel->findChild<QWidget *>("debug_eq_q"));
         QVERIFY(eqControl);
         auto *slider=eqControl->findChild<QSlider *>();
         QVERIFY(slider);
         slider->setValue(slider->maximum());
-        QCOMPARE(dialog->currentDebug().value("eq_q").toDouble(), 12.0);
+        QCOMPARE(panel->currentDebug().value("eq_q").toDouble(), 12.0);
         slider->setValue(slider->minimum());
-        QCOMPARE(dialog->currentDebug().value("eq_q").toDouble(), 0.3);
+        QCOMPARE(panel->currentDebug().value("eq_q").toDouble(), 0.3);
 
         // While the user is typing, a 1 Hz state push must not snap the value
         // back before the edit has been committed.
@@ -868,8 +865,6 @@ private slots:
         QTest::keyClicks(spin, "2.75");
         QCoreApplication::processEvents();
         QVERIFY(eqControl->editing());
-        // keyboardTracking is off: the typed text is not committed until Enter,
-        // but a state push arriving meanwhile must leave the text alone.
         QVERIFY2(spin->text().contains("2.75"), qPrintable(spin->text()));
         QJsonObject pushed{{"eq_q", 1.0}};
         auto pushedState=state(); pushedState.insert("debug", pushed);
@@ -881,12 +876,42 @@ private slots:
         spin->clearFocus();
         QCoreApplication::processEvents();
         window.previewState(withDebug);
-        QCOMPARE(window.findChild<DebugDialog *>()->currentDebug().value("eq_q").toDouble(), 2.75);
+        QCOMPARE(panel->currentDebug().value("eq_q").toDouble(), 2.75);
 
-        // The debug dialog can also be opened directly (the --debug flag path).
+        // The old About-page seven-click unlock is gone; --debug just jumps to
+        // the Advanced page.
+        auto *version=window.findChild<QLabel *>("aboutVersion");
+        QVERIFY(version);
+        window.setPage(MainWindow::AboutPage);
+        for (int i = 0; i < 7; ++i) { QTest::mouseClick(version, Qt::LeftButton); QCoreApplication::processEvents(); }
+        QCOMPARE(window.pages_->currentIndex(),int(MainWindow::AboutPage));
+        QVERIFY(!window.findChild<QWidget *>("debugDialog"));
         MainWindow other(false);
         other.openDebugConsole();
-        QVERIFY(other.findChild<DebugDialog *>());
+        QCOMPARE(other.pages_->currentIndex(),int(MainWindow::AdvancedPage));
+    }
+    void resetButtonConfirmsBeforeReset() {
+        MainWindow window(false);
+        window.previewState(state());
+        window.show();
+        QCoreApplication::processEvents();
+        auto *reset=window.findChild<QPushButton *>("resetAll");
+        auto *save=window.findChild<QPushButton *>("saveGlobal");
+        QVERIFY(reset&&save);
+        QVERIFY(reset->mapTo(&window,QPoint(0,0)).x() < save->mapTo(&window,QPoint(0,0)).x());
+        bool saw=false;
+        QString message;
+        QTimer::singleShot(0,[&]{
+            for(auto *widget:QApplication::topLevelWidgets()) {
+                if(auto *box=qobject_cast<QMessageBox *>(widget)) {
+                    saw=true;message=box->text();box->reject();
+                }
+            }
+        });
+        reset->click();
+        QVERIFY(saw);
+        QVERIFY(message.contains("确定"));
+        QVERIFY(message.contains("重置"));
     }
     void ordinaryWheelScrollsParent() {
         WheelGuard guard;qApp->installEventFilter(&guard);QScrollArea area;area.resize(400,200);auto *content=new QWidget;auto *layout=new QVBoxLayout(content);auto *control=new ParameterControl(0,100,1,50,{});layout->addWidget(control);auto *spacer=new QWidget;spacer->setFixedHeight(1200);layout->addWidget(spacer);area.setWidget(content);area.setWidgetResizable(true);area.show();QCoreApplication::processEvents();

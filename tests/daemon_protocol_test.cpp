@@ -320,21 +320,37 @@ int main() {
         require(!client.request({{"cmd", "set"}, {"debug", {{"unknown_knob", 1.0}}}}).value("ok", true),
                 "unknown debug key accepted");
         require(std::abs(client.demo.debug_tuning.eq_q - 2.25f) < 1e-6f, "rejected debug patch mutated state");
-        // Effects presets never carry debug tuning; a hand-edited file is ignored.
+        // Debug tuning is part of the effects preset and is applied on load.
         {
             const std::string debug_preset = std::string(directory) + "/debug-carrying.json";
             { std::ofstream file(debug_preset);
               file << json{{"format", "v4w4l-preset"}, {"version", 2}, {"scope", "effects"},
                            {"pre", 0.3}, {"debug", {{"eq_q", 1.0}}}}; }
             require(client.request({{"cmd", "load_json"}, {"path", debug_preset}}).value("ok", false),
-                    "preset containing debug should load (debug ignored)");
-            require(std::abs(client.demo.debug_tuning.eq_q - 2.25f) < 1e-6f,
-                    "preset load changed debug tuning");
+                    "preset containing debug should load");
+            require(std::abs(client.demo.debug_tuning.eq_q - 1.0f) < 1e-6f,
+                    "preset load did not apply debug tuning");
+            const auto loaded_debug = client.request({{"cmd", "get"}});
+            require(std::abs(loaded_debug["debug"].value("eq_q", 0.0) - 1.0) < 1e-6,
+                    "get did not report preset debug tuning");
+            const std::string resaved = std::string(directory) + "/debug-resaved.json";
+            require(client.request({{"cmd", "save_json"}, {"scope", "effects"}, {"path", resaved}}).value("ok", false),
+                    "save preset with debug");
+            const auto saved_debug = json::parse(std::ifstream(resaved));
+            require(saved_debug.contains("debug") &&
+                        std::abs(saved_debug["debug"].value("eq_q", 0.0) - 1.0) < 1e-6,
+                    "saved preset lacks debug tuning");
+            require(client.request({{"cmd", "reset"}}).value("ok", false), "reset before reload");
+            require(client.request({{"cmd", "load_json"}, {"path", resaved}}).value("ok", false),
+                    "reload preset with debug");
+            require(std::abs(client.demo.debug_tuning.eq_q - 1.0f) < 1e-6f,
+                    "reloaded preset did not restore debug tuning");
         }
-        // reset() must keep debug tuning (app-level like quantum/safety).
+        // reset() restores debug tuning to its baked defaults with the effects.
         require(client.request({{"cmd", "reset"}}).value("ok", false), "reset rejected");
-        require(std::abs(client.demo.debug_tuning.eq_q - 2.25f) < 1e-6f, "reset changed debug tuning");
-        // Persistence goes through state.json.
+        require(std::abs(client.demo.debug_tuning.eq_q - 6.0f) < 1e-6f,
+                "reset did not restore debug tuning defaults");
+        // Persistence still goes through state.json.
         require(client.request({{"cmd", "set"}, {"debug", {{"eq_q", 2.5}}}}).value("ok", false), "debug set before save");
         {
             const std::string state_file = std::string(directory) + "/v4w/state.json";

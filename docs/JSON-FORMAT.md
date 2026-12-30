@@ -4,7 +4,7 @@
 
 ## 重构后的格式边界（2026-11-16）
 
-- **新全局音效预设**：`format: "v4w4l-preset"`、`version: 2`、`scope: "effects"`。保存音效参数（含卷积开关、线性增益和本机 `ir_path`），不带设备、Quantum 或遥测。
+- **新全局音效预设**：`format: "v4w4l-preset"`、`version: 2`、`scope: "effects"`。保存音效参数（含卷积开关、线性增益、本机 `ir_path` 与高级页的 `debug` 调参对象），不带设备、采样率、输出格式、Quantum 或遥测。
 - **旧全局 v1**：保留缺字段合并到当前运行值的兼容行为；若包含 Quantum，仍更新待启动配置。旧文件短 EQ 数组保持前缀覆盖兼容。界面明确标示此差异。
 - **EQ 局部预设**：`format: "v4w4l-eq-preset"`、`version: 1`、`eq_gains: [18个非负有限线性增益]`。不包含开关，不改变任何其他效果或应用设置。全局 `load_json` 拒绝此格式，避免作用域混用。
 - EQ 页也能从全局 JSON / VPF 中仅提取18段；即使 VPF 内 EQ 关闭，也读取其保存的原始曲线，不自动开启。

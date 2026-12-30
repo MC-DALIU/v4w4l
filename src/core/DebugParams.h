@@ -2,7 +2,7 @@
 // Copyright (C) 2026 V4W4L contributors
 #pragma once
 // Internal DSP tuning constants exposed only through the debug console
-// (GUI: --debug or seven clicks on the version label). Defaults MUST match the
+// (GUI: Advanced page, or --debug to jump there). Defaults MUST match the
 // behavioural values the effects were tuned with; changing one is an
 // experiment, not a preset. These values are app-level state: they live in
 // state.json, are excluded from effects presets/VPF, and reset() keeps them.

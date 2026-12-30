@@ -1,0 +1,30 @@
+# M4-49 — 高级页内调试参数、随预设保存与顶栏重置
+
+> 状态：`done`；日期：2026-12-30
+> 关联：`src/gui/DebugPanel.{h,cpp}`、`src/gui/MainWindow.{h,cpp}`、`src/gui/EffectPages.cpp`、`src/daemon/main.cpp`、`src/daemon/ControlPolicy.h`、`tests/`
+
+## 改动
+
+- **左侧导航新增「高级」页**：原 7 连击版本号打开的调试参数面板改为嵌入页面的 `DebugPanel`；
+  保留按分组标签页、70 个 `ParameterControl`（滑块 + 精准输入 + 单项复位）、JSON 补丁框、
+  分组/全部恢复默认。移除关于页版本号 7 连击入口与旧弹窗；`--debug` / 单实例转发改为跳到此页。
+- **调试参数随预设保存**：
+  - `effects_document()` 不再删除 `debug`，`save_json` 写出的 v2 JSON 预设包含完整 `debug` 对象；
+  - `load_json` 不再擦除 `debug`，由 `apply_snapshot` 校验后应用；
+  - `ControlPolicy::validate_document` 允许 v2 effects 预设携带 `debug`；
+  - `reset_effects` 将 70 项 `DebugTuning` 恢复为 `DebugParams.h` 默认值（JSON 可再次保存/加载）。
+  - VPF 兼容格式没有对应字段，保持原有限制；高级页文案已说明。
+- **顶栏重置按钮**：在「保存」左侧新增「重置」按钮（对象名 `resetAll`）；点击后弹出
+  `QMessageBox` 询问“确定要重置吗？”，取消不发送命令，确认后才调用 daemon `reset`。
+  预设页「更多」菜单中的重复重置入口已移除。
+
+## 验证
+
+- `control_policy_test`：effects 预设携带 debug 被接受，`effects_document` 保留 debug。
+- `daemon_protocol_test`：携带 debug 的预设加载后应用到 `debug_tuning` 与 `get`；
+  `save_json` 文件包含 debug；重置再加载后恢复；`reset` 把 debug 恢复为默认 6.0；
+  `state.json` 仍持久化 debug。
+- `gui_ui_test`：`advancedPageHostsDebugControls` 验证高级页控件数量、状态同步、滑块/键盘输入、
+  不再有 7 连击弹窗、`openDebugConsole()` 跳到高级页；`resetButtonConfirmsBeforeReset` 验证
+  按钮在保存左侧且点击弹出确认框；导航页数更新为 9。
+- `ctest` 15/15 通过。

@@ -69,7 +69,7 @@ int main() {
     check(!accepts({{"debug", 5}}, false), "debug must be an object");
     {
         Json effectsWithDebug = out; effectsWithDebug["debug"] = {{"eq_q", 2.0}};
-        check(!accepts(effectsWithDebug, true), "effects preset may not carry debug tuning");
+        check(accepts(effectsWithDebug, true), "effects preset may carry debug tuning");
         Json stateWithDebug = out; stateWithDebug["format"] = "v4w4l-state"; stateWithDebug.erase("scope");
         stateWithDebug["debug"] = {{"eq_q", 2.0}};
         check(accepts(stateWithDebug, true), "saved state may carry debug tuning");
@@ -77,7 +77,8 @@ int main() {
     {
         Json old = {{"pre", 0.5}, {"debug", {{"eq_q", 3.0}}}};
         const Json cleaned = v4w::control::effects_document(old);
-        check(!cleaned.contains("debug"), "effects document strips debug tuning");
+        check(cleaned.contains("debug") && cleaned["debug"]["eq_q"] == 3.0,
+              "effects document keeps debug tuning");
     }
     {
         Json stateWithOutput = out; stateWithOutput["format"] = "v4w4l-state"; stateWithOutput.erase("scope");

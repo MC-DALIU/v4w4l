@@ -87,6 +87,7 @@ M<阶段>-<两位序号>-<英文短名>.md
 | M4-46 | 高采样率（192/384 kHz）毛刺与失真修复 | done（离线回归） | 2026-12-29 | [M4-46-high-rate-glitches.md](M4-46-high-rate-glitches.md) |
 | M4-47 | 输出设置自动检测、自动重启与快捷采样率 | done | 2026-12-29 | [M4-47-output-settings-ux.md](M4-47-output-settings-ux.md) |
 | M4-48 | 输出设备支持采样率过滤（按 stream0/EnumFormat） | done | 2026-12-30 | [M4-48-output-rate-support.md](M4-48-output-rate-support.md) |
+| M4-49 | 高级页调试参数、随预设保存与顶栏确认重置 | done | 2026-12-30 | [M4-49-advanced-page-and-reset.md](M4-49-advanced-page-and-reset.md) |
 
 > 新增里程碑时，复制 [`TEMPLATE.md`](TEMPLATE.md) 并更新上表。
 

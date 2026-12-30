@@ -3,6 +3,7 @@
 #include "EqEditor.h"
 #include "ParameterControl.h"
 #include "AdaptiveCards.h"
+#include "DebugPanel.h"
 #include "StereoMeter.h"
 #include <QCheckBox>
 #include <QComboBox>
@@ -193,9 +194,6 @@ QWidget *MainWindow::makePresetPage() {
         scan();
     });
     connect(list,&QListWidget::itemDoubleClicked,this,[this](QListWidgetItem *item){if(item)loadGlobal(item->data(Qt::UserRole).toString());});
-    menu->addSeparator();
-    menu->addAction("重置全部效果…",this,[this]{resetAllEffects();})
-        ->setToolTip("恢复默认效果参数；设备、Quantum 与安全限幅开关保持不变。");
     menu->addAction("恢复已移除的预设",this,[scan,readHidden,writeHidden]{writeHidden(QStringList{});scan();});
     connect(loadSelected,&QPushButton::clicked,this,[this,list]{if(list->currentItem())loadGlobal(list->currentItem()->data(Qt::UserRole).toString());});
     return w;
@@ -234,9 +232,7 @@ QWidget *MainWindow::makeAboutPage() {
 
     auto *info=section("V4W4L");
     versionLabel_=addRow(info,0,"版本",QString::fromLatin1(V4W_RELEASE_TAG),"aboutVersion");
-    versionLabel_->installEventFilter(this);
-    versionLabel_->setCursor(Qt::PointingHandCursor);
-    versionLabel_->setToolTip("点击 7 次打开调试控制台（也可以在启动时加 --debug）。");
+    versionLabel_->setToolTip("内部调试参数已移至左侧「高级」页面。");
     addRow(info,1,"许可","GPL-3.0-only","aboutLicense");
     addRow(info,2,"项目","非官方互操作实现：把 ViPER4Windows 1.0.5.4 的播放端音效重写为 Linux / PipeWire 原生 DSP 与 Qt6 控制台。");
     addRow(info,3,"作者","V4W4L contributors");
@@ -301,6 +297,13 @@ QWidget *MainWindow::makeAboutPage() {
     return w;
 }
 
+QWidget *MainWindow::makeAdvancedPage() {
+    auto *w=page("高级","内部 DSP 调参（DebugTuning）；属于当前音效，会随 JSON 预设一起保存与加载。");
+    debugPanel_=new DebugPanel(&client_,w);
+    debugPanel_->onEdited=[this]{++editRevision_;setModified(true);};
+    static_cast<QVBoxLayout *>(w->layout())->addWidget(debugPanel_,1);
+    return w;
+}
 QWidget *MainWindow::makeSettingsPage() {
     auto *w=page("设置","音频基础、声道校验、引擎配置与后端管理。");
     auto *audioCard=card(w,"音频基础");audioSettings_=audioCard;

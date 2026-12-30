@@ -4,7 +4,7 @@
 #include "AdaptiveCards.h"
 #include "ParameterControl.h"
 #include "NavigationDelegate.h"
-#include "DebugDialog.h"
+#include "DebugPanel.h"
 #include "StereoMeter.h"
 #include <QAction>
 #include <algorithm>
@@ -95,10 +95,12 @@ MainWindow::MainWindow(bool connectDaemon,QWidget *parent,bool startHidden):QMai
     auto *central=new QWidget; auto *root=new QVBoxLayout(central); root->setContentsMargins(16,12,16,10);root->setSpacing(12);
     auto *top=new QHBoxLayout; auto *brand=new QLabel("<b>V4W4L</b>");auto f=brand->font();f.setPointSize(f.pointSize()+5);brand->setFont(f);
     presetName_=new QLabel("当前音效 · 未命名");presetName_->setObjectName("presetName");modifiedLabel_=new QLabel;
+    reset_=new QPushButton("重置");reset_->setObjectName("resetAll");
+    reset_->setToolTip("恢复全部效果与高级调参默认值（会先确认）；设备、采样率、Quantum、安全限幅与磁盘预设不变。");
     save_=new QPushButton("保存");save_->setObjectName("saveGlobal");save_->setToolTip("覆盖当前预设文件；没有来源文件时等同“另存为”。");
     auto *saveAs_=new QPushButton("另存为…");saveAs_->setObjectName("saveAs");
     bypass_=new QCheckBox("全局旁路");bypass_->setObjectName("bypass");
-    top->addWidget(brand);top->addSpacing(14);top->addWidget(presetName_);top->addWidget(modifiedLabel_);top->addStretch();top->addWidget(save_);top->addWidget(saveAs_);top->addWidget(bypass_);root->addLayout(top);
+    top->addWidget(brand);top->addSpacing(14);top->addWidget(presetName_);top->addWidget(modifiedLabel_);top->addStretch();top->addWidget(reset_);top->addWidget(save_);top->addWidget(saveAs_);top->addWidget(bypass_);root->addLayout(top);
     {
         // Remember which preset file the user last opened or saved, so a
         // restart does not silently rename the current sound to "未命名".
@@ -115,7 +117,7 @@ MainWindow::MainWindow(bool connectDaemon,QWidget *parent,bool startHidden):QMai
     // Not uniform: the spacer row before "关于" is deliberately taller so it can
     // push that entry to the bottom of the list.
     navigation_->setUniformItemSizes(false);
-    navigation_->addItems({"均衡器","音色","动态","空间","卷积","预设","设置"});
+    navigation_->addItems({"均衡器","音色","动态","空间","卷积","预设","设置","高级"});
     navigation_->setSpacing(4);
     // A spacer row pushes the About entry to the bottom of the same list. Using
     // one list keeps the frame, rounded corners and selection colours identical;
@@ -134,7 +136,7 @@ MainWindow::MainWindow(bool connectDaemon,QWidget *parent,bool startHidden):QMai
     // the checkboxes reflect the saved choice from the start.
     closeToTray_=QSettings().value("ui/closeToTray",true).toBool();
     pages_=new QStackedWidget;pages_->setObjectName("pages");
-    const QList<QWidget *> content{makeEqPage(),makeTonePage(),makeDynamicsPage(),makeSpacePage(),makeConvolutionPage(),makePresetPage(),makeSettingsPage(),makeAboutPage()};
+    const QList<QWidget *> content{makeEqPage(),makeTonePage(),makeDynamicsPage(),makeSpacePage(),makeConvolutionPage(),makePresetPage(),makeSettingsPage(),makeAdvancedPage(),makeAboutPage()};
     for(auto *w:content) { auto *scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(w);pages_->addWidget(scroll); }
     body->addWidget(sidebar);body->addWidget(pages_,1);
     auto *warningRow=new QHBoxLayout;warningLabel_=new QLabel;warningLabel_->setObjectName("warningBanner");warningLabel_->setWordWrap(true);warningLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);warningLabel_->hide();
@@ -183,7 +185,7 @@ MainWindow::MainWindow(bool connectDaemon,QWidget *parent,bool startHidden):QMai
     navigation_->setFocus();
     updateNavigationSpacer();
     bindings_.insert("bypass",{bypass_,[this](auto v){QSignalBlocker b(bypass_);bypass_->setChecked(v.toBool());}});
-    connect(bypass_,&QCheckBox::toggled,this,[this](bool v){edit("bypass",v);});connect(save_,&QPushButton::clicked,this,&MainWindow::saveCurrent);connect(saveAs_,&QPushButton::clicked,this,&MainWindow::saveAs);
+    connect(bypass_,&QCheckBox::toggled,this,[this](bool v){edit("bypass",v);});connect(reset_,&QPushButton::clicked,this,[this]{resetAllEffects(true);});connect(save_,&QPushButton::clicked,this,&MainWindow::saveCurrent);connect(saveAs_,&QPushButton::clicked,this,&MainWindow::saveAs);
     client_.onState=[this](const auto &state){applyState(state);};
     client_.onReady=[this](bool ready){setReady(ready);};
     client_.onStatus=[this](const auto &status){report(status);};
@@ -243,21 +245,7 @@ void MainWindow::resizeEvent(QResizeEvent *event) {
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
     if(navigation_&&watched==navigation_->viewport()&&event->type()==QEvent::Resize)
         updateNavigationSpacer();
-    if(versionLabel_&&watched==versionLabel_&&event->type()==QEvent::MouseButtonRelease) {
-        auto *mouse=static_cast<QMouseEvent *>(event);
-        if(mouse->button()==Qt::LeftButton) registerVersionClick();
-    }
     return QMainWindow::eventFilter(watched,event);
-}
-
-void MainWindow::registerVersionClick() {
-    // Seven clicks, each within 2 s of the previous one, unlock the console.
-    if(versionClickClock_.isValid()&&versionClickClock_.elapsed()>2000) versionClickCount_=0;
-    versionClickClock_.restart();
-    if(++versionClickCount_>=7) {
-        versionClickCount_=0;
-        openDebugConsole();
-    }
 }
 
 static bool isSupportedSampleRate(int rate) {
@@ -433,11 +421,8 @@ void MainWindow::refreshOutputFormats() {
 }
 
 void MainWindow::openDebugConsole() {
-    if(!debugDialog_) debugDialog_=new DebugDialog(&client_,this);
-    if(!lastState_.isEmpty()) debugDialog_->applyState(lastState_);
-    debugDialog_->show();
-    debugDialog_->raise();
-    debugDialog_->activateWindow();
+    showFromTray();
+    setPage(AdvancedPage);
 }
 QString MainWindow::autostartFilePath() {
     QString dir=qEnvironmentVariable("V4W_AUTOSTART_DIR");
@@ -680,6 +665,7 @@ void MainWindow::updateControlAvailability() {
     if(outputFormatSettings_)outputFormatSettings_->setEnabled(editable);
     if(footerSampleRate_)footerSampleRate_->setEnabled(editable);
     bypass_->setEnabled(editable);
+    reset_->setEnabled(editable);
     save_->setEnabled(editable);
     refreshButton_->setEnabled(editable);
     restartButton_->setEnabled(!restarting_ && !client_.pending());
@@ -815,7 +801,7 @@ void MainWindow::applyState(const QJsonObject &o) {
             if(otherDspBannerActive_) clearWarningBanner();
         }
     }
-    if(debugDialog_&&debugDialog_->isVisible()) debugDialog_->applyState(o);
+    if(debugPanel_) debugPanel_->applyState(o);
     report("控制端已同步");applying_=false;
 }
 bool MainWindow::event(QEvent *event) {
@@ -844,8 +830,9 @@ QString MainWindow::defaultPresetFileName() const {
 
 void MainWindow::resetAllEffects(bool ask) {
     if(ask&&QMessageBox::question(this,"重置全部效果",
-            "把全部效果参数恢复默认（EQ、音色、动态、空间、卷积、预设名都会清空）。\n"
-            "输出设备、Quantum 与安全限幅开关保持不变，磁盘上的预设文件不会被改动。\n\n继续？")
+            "确定要重置吗？\n\n"
+            "会把全部效果参数恢复默认（EQ、音色、动态、空间、卷积、预设名与高级调试参数都会重置）。\n"
+            "输出设备、采样率、Quantum 与安全限幅开关保持不变，磁盘上的预设文件不会被改动。")
         !=QMessageBox::Yes) return;
     client_.command({{"cmd","reset"}},[this](bool ok,const auto &){
         if(!ok) return;

@@ -112,14 +112,12 @@ inline void validate_document(const Json &j) {
         require(format == "v4w4l-state" || !j.contains("output_safety_enabled"), "effects preset must not change the output safety switch");
         require(format == "v4w4l-state" || !j.contains("preset_label"), "effects preset must not carry a display label");
         require(format == "v4w4l-state" || !j.contains("preset_path"), "effects preset must not carry a source path");
-        require(format == "v4w4l-state" || !j.contains("debug"), "effects preset must not carry debug tuning");
         require(format == "v4w4l-state" || !j.contains("sample_rate"), "effects preset must not carry a sample rate");
         require(format == "v4w4l-state" || !j.contains("output_format"), "effects preset must not carry an output format");
     }
     validate_patch(j, false, version == 1); // v1 retains prefix-array merge and unknown metadata.
 }
 inline Json effects_document(Json state) {
-    state.erase("debug");
     state.erase("sample_rate");
     state.erase("output_format");
     state.erase("quantum");

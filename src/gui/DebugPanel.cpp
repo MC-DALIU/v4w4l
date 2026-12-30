@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 V4W4L contributors
-#include "DebugDialog.h"
+#include "DebugPanel.h"
 #include "DaemonClient.h"
 #include "ParameterControl.h"
 #include "core/DebugParams.h"
@@ -15,15 +15,17 @@
 #include <QVBoxLayout>
 
 namespace v4w::gui {
-DebugDialog::DebugDialog(DaemonClient *client, QWidget *parent)
-    : QDialog(parent), client_(client) {
-    setObjectName("debugDialog");
-    setWindowTitle("V4W4L · 调试控制台");
-    resize(820, 660);
+DebugPanel::DebugPanel(DaemonClient *client, QWidget *parent)
+    : QWidget(parent), client_(client) {
+    setObjectName("debugPanel");
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    setMinimumHeight(520);
     auto *root = new QVBoxLayout(this);
+    root->setContentsMargins(0, 0, 0, 0);
 
-    auto *intro = new QLabel("调试模式：以下为效果算法内部参数，仅供实验与排查；它们不属于预设，"
-                             "也不会随音效文件保存。拖动滑块可快速大范围试验，右侧输入框可直接键入精确值"
+    auto *intro = new QLabel("高级：以下为效果算法内部参数（DebugTuning），仅供实验与排查；"
+                             "它们属于当前音效预设，会随 JSON 预设一起保存和加载（VPF 兼容格式不含这些字段）。"
+                             "拖动滑块可快速大范围试验，右侧输入框可直接键入精确值"
                              "（回车或离开输入框后生效），↺ 恢复该参数默认值。改动立即作用于正在处理的音频。");
     intro->setWordWrap(true);
     root->addWidget(intro);
@@ -81,32 +83,27 @@ DebugDialog::DebugDialog(DaemonClient *client, QWidget *parent)
     jsonButtons->addWidget(apply);
     jsonButtons->addStretch();
     jsonLayout->addLayout(jsonButtons);
-    connect(reload, &QPushButton::clicked, this, &DebugDialog::fillJsonFromSpins);
-    connect(apply, &QPushButton::clicked, this, &DebugDialog::applyJsonFromText);
+    connect(reload, &QPushButton::clicked, this, &DebugPanel::fillJsonFromSpins);
+    connect(apply, &QPushButton::clicked, this, &DebugPanel::applyJsonFromText);
     tabs->addTab(jsonPage, "JSON");
 
     auto *footer = new QHBoxLayout;
-    status_ = new QLabel("控制端同步后修改会立即生效。");
+    status_ = new QLabel("控制端同步后修改会立即生效，并写入当前预设。");
     status_->setObjectName("debugStatus");
     status_->setWordWrap(true);
     auto *refresh = new QPushButton("读取后端状态");
     auto *resetAllButton = new QPushButton("全部恢复默认");
     resetAllButton->setObjectName("debugResetAll");
-    auto *close = new QPushButton("关闭");
     footer->addWidget(status_, 1);
     footer->addWidget(refresh);
     footer->addWidget(resetAllButton);
-    footer->addWidget(close);
     root->addLayout(footer);
     connect(refresh, &QPushButton::clicked, this, [this] {
         client_->refresh();
         status_->setText("已请求读取后端实际状态。");
     });
-    connect(resetAllButton, &QPushButton::clicked, this, &DebugDialog::resetAll);
-    connect(close, &QPushButton::clicked, this, &QDialog::close);
+    connect(resetAllButton, &QPushButton::clicked, this, &DebugPanel::resetAll);
 
-    // Enter in a spin box must commit the typed value, not activate some
-    // auto-default button of the dialog (which would reset or close it).
     for (auto *button : findChildren<QPushButton *>()) {
         button->setAutoDefault(false);
         button->setDefault(false);
@@ -115,7 +112,7 @@ DebugDialog::DebugDialog(DaemonClient *client, QWidget *parent)
     fillJsonFromSpins();
 }
 
-void DebugDialog::applyState(const QJsonObject &state) {
+void DebugPanel::applyState(const QJsonObject &state) {
     const QJsonObject debug = state.value("debug").toObject();
     if (debug.isEmpty()) return;
     updating_ = true;
@@ -131,7 +128,7 @@ void DebugDialog::applyState(const QJsonObject &state) {
     if (!raw_->hasFocus()) fillJsonFromSpins();
 }
 
-QJsonObject DebugDialog::currentDebug() const {
+QJsonObject DebugPanel::currentDebug() const {
     QJsonObject out;
     for (const auto &spec : v4w::kDebugSpecs) {
         const QString key = QString::fromLatin1(spec.key);
@@ -141,23 +138,24 @@ QJsonObject DebugDialog::currentDebug() const {
     return out;
 }
 
-void DebugDialog::sendCurrent() {
+void DebugPanel::sendCurrent() {
     if (!client_) return;
     if (!client_->synchronized()) {
         if (status_) status_->setText("控制端尚未同步，改动没有提交；稍后会自动同步，再调整一次即可。");
         return;
     }
     client_->patch("debug", currentDebug());
+    if (onEdited) onEdited();
     if (status_) status_->setText("已提交到控制端，等待后端确认……");
 }
 
-void DebugDialog::fillJsonFromSpins() {
+void DebugPanel::fillJsonFromSpins() {
     if (!raw_) return;
     raw_->setPlainText(QString::fromUtf8(
         QJsonDocument(currentDebug()).toJson(QJsonDocument::Indented)));
 }
 
-void DebugDialog::applyJsonFromText() {
+void DebugPanel::applyJsonFromText() {
     if (!client_ || !raw_) return;
     QJsonParseError error{};
     const auto doc = QJsonDocument::fromJson(raw_->toPlainText().toUtf8(), &error);
@@ -172,14 +170,18 @@ void DebugDialog::applyJsonFromText() {
     }
     client_->command({{"cmd", "set"}, {"debug", patch}},
                      [this](bool ok, const auto &reply) {
-                         if (ok) { status_->setText("调试参数已应用。"); return; }
+                         if (ok) {
+                             if (onEdited) onEdited();
+                             status_->setText("调试参数已应用。");
+                             return;
+                         }
                          const QString error = reply.value("error").toString("未知错误");
                          status_->setText(error == "尚未同步" ? "控制端尚未同步，未发送。"
                                                               : "后端拒绝：" + error);
                      });
 }
 
-void DebugDialog::resetGroup(const QString &group) {
+void DebugPanel::resetGroup(const QString &group) {
     updating_ = true;
     for (const auto &spec : v4w::kDebugSpecs) {
         if (QString::fromUtf8(spec.group) != group) continue;
@@ -191,7 +193,7 @@ void DebugDialog::resetGroup(const QString &group) {
     sendCurrent();
 }
 
-void DebugDialog::resetAll() {
+void DebugPanel::resetAll() {
     updating_ = true;
     for (const auto &spec : v4w::kDebugSpecs) {
         if (auto *control = controls_.value(QString::fromLatin1(spec.key))) {

@@ -8,7 +8,7 @@ A native Linux reimplementation of the **playback-side DSP** of ViPER4Windows 1.
 running as a PipeWire filter with a Qt6 control panel. 2-channel only, `.vpf` and
 `.irs` compatible, GPL-3.0-only.
 
-Current release: **1.0.0-rc18** — see [Releases](https://github.com/MC-DALIU/v4w4l/releases).
+Current release: **1.0.0-rc19** — see [Releases](https://github.com/MC-DALIU/v4w4l/releases).
 
 ![V4W4L control panel, equalizer page](docs/assets/app-eq-light.png)
 
@@ -104,10 +104,10 @@ Every tagged release ships native packages built in CI (`.github/workflows/packa
 | rpm | `v4w4l-<version>-1.x86_64.rpm` | Fedora container |
 
 ```bash
-sudo pacman -U v4w4l-1.0.0rc18-1-x86_64.pkg.tar.zst   # Arch
-sudo apt install ./v4w4l_1.0.0.rc18_ubuntu24.04_amd64.deb  # Ubuntu 24.04
-sudo apt install ./v4w4l_1.0.0.rc18_debian13_amd64.deb     # Debian 13 (trixie)
-sudo dnf install ./v4w4l-1.0.0rc18-1.x86_64.rpm       # Fedora
+sudo pacman -U v4w4l-1.0.0rc19-1-x86_64.pkg.tar.zst   # Arch
+sudo apt install ./v4w4l_1.0.0.rc19_ubuntu24.04_amd64.deb  # Ubuntu 24.04
+sudo apt install ./v4w4l_1.0.0.rc19_debian13_amd64.deb     # Debian 13 (trixie)
+sudo dnf install ./v4w4l-1.0.0rc19-1.x86_64.rpm       # Fedora
 systemctl --user daemon-reload && systemctl --user enable --now v4w.service
 ```
 
@@ -129,8 +129,9 @@ your release. The rpm is built on current Fedora. The packages install the same 
   [`docs/JSON-FORMAT.md`](docs/JSON-FORMAT.md).
 - **Impulse responses**: any `.irs`/WAV the convolver accepts; a missing IR disables
   convolution with a warning instead of failing the whole preset.
-- **Reset**: 预设 → 更多 → 重置全部效果 restores every effect parameter while leaving
-  the output device, Quantum and safety-limiter settings alone.
+- **Reset**: the “重置” button to the left of “保存” asks for confirmation, then
+  restores every effect parameter (including the Advanced/Debug tuning) while
+  leaving the output device, sample rate, Quantum and safety-limiter settings alone.
 - **About page**: version, licence, live backend/target/engine state and a
   “copy diagnostics” button for bug reports.
 - **System tray**: closing the window hides it into the tray while audio keeps
@@ -138,14 +139,15 @@ your release. The rpm is built on current Fedora. The packages install the same 
   page and quits. `v4w-gui --tray` starts hidden (what the optional
   “登录时自动启动” entry uses). Two settings-page toggles control both behaviours;
   neither is stored in a preset.
-- **Debug console**: `v4w-gui --debug` (or seven quick clicks on the version
-  label on the About page) opens a window with the internal DSP constants
-  (EQ Q, clarity curves, reverb/VHE/Cure+/Tube internals, limiter release and
-  margin, …) and a raw JSON patch box. Each field has a slider for fast coarse
-  sweeps plus a spin box for exact keyboard input. Changes are applied to the
-  running audio chain on the next processing block (hot reload, no restart).
-  These values are app-level: saved in `state.json`, never written into
-  presets, and kept by reset.
+- **Advanced page**: the left sidebar's “高级” page hosts the internal DSP
+  constants (EQ Q, clarity curves, reverb/VHE/Cure+/Tube internals, limiter
+  release and margin, …) and a raw JSON patch box. Each field has a slider for
+  fast coarse sweeps plus a spin box for exact keyboard input; changes are
+  applied to the running audio chain on the next processing block (hot reload,
+  no restart). These values belong to the current effect preset: JSON presets
+  save and restore them (VPF compatibility export cannot carry them), and the
+  top-bar Reset restores their baked defaults. `v4w-gui --debug` jumps to this
+  page.
 - **High-quality output**: Settings → 输出格式（高音质） selects the engine and
   PipeWire graph sample rate (44.1 / 48 / 88.2 / 96 / 176.4 / 192 / 352.8 /
   384 kHz) and the hardware output sample format (auto, 16/24/32-bit where the

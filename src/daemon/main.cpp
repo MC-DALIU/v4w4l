@@ -184,7 +184,7 @@ struct Demo {
     std::atomic<bool> vhe_enabled{false};
     std::atomic<int> vhe_room{0};
     v4w::DspChain chain;
-    // Debug-only internal tuning (state.json "debug", never in effects presets).
+    // Internal DSP tuning ("debug"): appended to JSON presets and saved in state.json.
     // Mutated under control_mutex while parameter_epoch is odd; the RT thread
     // copies it inside capture_params under the same epoch guard.
     v4w::DebugTuning debug_tuning;
@@ -635,8 +635,9 @@ nlohmann::json snapshot(Demo *d) {
     return j;
 }
 
-// Restores every effect parameter to its default. App-level settings (Quantum,
-// safety limiter switch and ceiling) and device routing are intentionally kept.
+// Restores every effect parameter (including the Advanced/Debug tuning) to its
+// default. App-level settings (Quantum, safety limiter switch and ceiling) and
+// device routing are intentionally kept.
 // The preset name/path are authoritative daemon state: set them as part of the
 // load/save transaction so a follow-up get cannot report the previous file.
 std::string preset_stem(const std::string &path) {
@@ -696,6 +697,8 @@ void reset_effects(Demo *d) {
     d->vhe_room = 0;
     d->preset_label.clear();
     d->preset_path.clear();
+    for (const auto &spec : v4w::kDebugSpecs)
+        d->debug_tuning.*(spec.member) = spec.def;
 }
 
 void apply_snapshot(Demo *d, const nlohmann::json &j) {
@@ -1043,9 +1046,9 @@ void handle_client(Demo *d, int c) {
                         std::ifstream f(path);
                         if (!f) throw std::runtime_error("cannot open json");
                         auto document = nlohmann::json::parse(f);
-                        // Debug tuning, sample rate and output format are
-                        // app-level: a preset must never change them.
-                        document.erase("debug");
+                        // Sample rate and output format are app-level: a
+                        // preset must never change them. Debug tuning is part
+                        // of the effects preset and is applied below.
                         document.erase("sample_rate");
                         document.erase("output_format");
                         if (document.value("format", "v4w4l-preset") != "v4w4l-preset")

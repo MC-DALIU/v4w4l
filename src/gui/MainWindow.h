@@ -31,7 +31,7 @@ namespace v4w::gui {
 class ParameterControl;
 class EqEditor;
 class StereoMeter;
-class DebugDialog;
+class DebugPanel;
 class MainWindow : public QMainWindow {
 public:
     explicit MainWindow(bool connectDaemon = true, QWidget *parent = nullptr, bool startHidden = false);
@@ -47,14 +47,14 @@ public:
     void setCloseToTray(bool enabled);
     void setPage(int page);
     void updateNavigationSpacer();
-    // Debug console: exposed via --debug or seven clicks on the version label.
+    // Show the Advanced page (used by `v4w-gui --debug` and single-instance forwarding).
     void openDebugConsole();
     // Read-only/offline injection for offscreen visual regression tests.
     void previewState(const QJsonObject &state);
     // Nav/page order. Kept explicit so tests and the offline-guard logic do
     // not depend on "the settings page is the last one".
     enum Page { EqPage = 0, TonePage, DynamicsPage, SpacePage, ConvolutionPage,
-                PresetPage, SettingsPage, AboutPage, PageCount };
+                PresetPage, SettingsPage, AdvancedPage, AboutPage, PageCount };
     static constexpr int pageCount = PageCount;
 private:
     struct Binding { QWidget *widget; std::function<void(const QJsonValue &)> apply; };
@@ -65,6 +65,7 @@ private:
     QWidget *makeConvolutionPage();
     QWidget *makePresetPage();
     QWidget *makeSettingsPage();
+    QWidget *makeAdvancedPage();
     QWidget *makeAboutPage();
     QWidget *page(const QString &title,const QString &description);
     QGroupBox *card(QWidget *page,const QString &title);
@@ -102,7 +103,6 @@ private:
     void submitSampleRate(int rate);
     void requestAutoRestart(const QString &reason);
     void maybeAutoRestart();
-    void registerVersionClick();
     void updateTrayPreferencesUi();
     void showWarningBanner(const QString &text, const QString &tooltip = {}, bool fromOtherDsp = false);
     void clearWarningBanner();
@@ -145,13 +145,13 @@ private:
     bool autoRestartPending_=false, refreshFormatsAfterRestart_=false;
     QString autoRestartReason_;
     QLineEdit *irPath_=nullptr;
-    QPushButton *save_;
+    QPushButton *save_, *reset_ = nullptr;
     QComboBox *quantum_, *scene_, *sampleRate_ = nullptr, *outputFormat_ = nullptr, *footerSampleRate_ = nullptr;
     QLabel *targetLabel_,*warningLabel_;
     QLabel *versionLabel_=nullptr;
     QPushButton *warningDismiss_=nullptr;
     StereoMeter *inputMeter_=nullptr,*outputMeter_=nullptr;
-    DebugDialog *debugDialog_=nullptr;
+    DebugPanel *debugPanel_=nullptr;
     quint64 editRevision_=0;
     QString presetPath_;
     QString targetDesc_;
@@ -165,7 +165,5 @@ private:
     bool closeToTray_=true,quitting_=false;
     bool otherDspBannerActive_=false,otherDspWarningDismissed_=false;
     QJsonObject lastState_;
-    int versionClickCount_=0;
-    QElapsedTimer versionClickClock_;
 };
 }
