@@ -24,6 +24,8 @@
   `activeModalWidget()`，避免不同 Qt 版本下单次 0ms 定时器错过模态框导致阻塞；并延长设备切换
   自动重启测试的等待超时。
 - CI 工作流在 ctest 失败时会把失败摘要写入 check-run annotations，便于直接定位失败用例。
+- rc20 的 Fedora 仍仅 `gui_ui` 失败（3.08s）。rc21 为 Fedora job 补装 `fontconfig dejavu-sans-fonts`
+  （与 Arch/Debian 一致，避免无字体环境下的 GUI 布局断言差异），并扩展注解匹配 `FAIL!/Actual/Expected/Loc:`。
 
 ## 验证
 

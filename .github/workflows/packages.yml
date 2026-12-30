@@ -75,7 +75,7 @@ jobs:
           cmake --build build
           if ! ctest --test-dir build --output-on-failure > /tmp/ctest.log 2>&1; then
             tail -80 /tmp/ctest.log
-            grep -aE "Failed|FAILED|FAIL:|Error|errors" /tmp/ctest.log | tail -20 | while IFS= read -r line; do
+            grep -aE "Failed|FAILED|FAIL!|FAIL:|Error|errors|Actual|Expected|Loc:" /tmp/ctest.log | tail -30 | while IFS= read -r line; do
               echo "::error::${line//\%/%25}"
             done
             exit 1
@@ -127,7 +127,7 @@ jobs:
           cmake --build build
           if ! ctest --test-dir build --output-on-failure > /tmp/ctest.log 2>&1; then
             tail -80 /tmp/ctest.log
-            grep -aE "Failed|FAILED|FAIL:|Error|errors" /tmp/ctest.log | tail -20 | while IFS= read -r line; do
+            grep -aE "Failed|FAILED|FAIL!|FAIL:|Error|errors|Actual|Expected|Loc:" /tmp/ctest.log | tail -30 | while IFS= read -r line; do
               echo "::error::${line//\%/%25}"
             done
             exit 1
@@ -178,7 +178,8 @@ jobs:
           dnf install -y --setopt=install_weak_deps=False \
             cmake ninja-build gcc-c++ pkgconf-pkg-config \
             qt6-qtbase-devel pipewire-devel fftw-devel libsndfile-devel \
-            nlohmann-json-devel rpm-build desktop-file-utils
+            nlohmann-json-devel rpm-build desktop-file-utils \
+            fontconfig dejavu-sans-fonts
       - uses: actions/checkout@v4
       - name: Build and test
         run: |
@@ -187,7 +188,7 @@ jobs:
           cmake --build build
           if ! ctest --test-dir build --output-on-failure > /tmp/ctest.log 2>&1; then
             tail -80 /tmp/ctest.log
-            grep -aE "Failed|FAILED|FAIL:|Error|errors" /tmp/ctest.log | tail -20 | while IFS= read -r line; do
+            grep -aE "Failed|FAILED|FAIL!|FAIL:|Error|errors|Actual|Expected|Loc:" /tmp/ctest.log | tail -30 | while IFS= read -r line; do
               echo "::error::${line//\%/%25}"
             done
             exit 1
