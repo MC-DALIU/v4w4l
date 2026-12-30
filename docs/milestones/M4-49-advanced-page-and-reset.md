@@ -18,6 +18,13 @@
   `QMessageBox` 询问“确定要重置吗？”，取消不发送命令，确认后才调用 daemon `reset`。
   预设页「更多」菜单中的重复重置入口已移除。
 
+## 补记（2026-12-30，rc20）
+
+- rc19 的 Fedora CI 在 `Build and test` 失败（退出码 8）。本地将重置确认对话框测试改为重复定时器 +
+  `activeModalWidget()`，避免不同 Qt 版本下单次 0ms 定时器错过模态框导致阻塞；并延长设备切换
+  自动重启测试的等待超时。
+- CI 工作流在 ctest 失败时会把失败摘要写入 check-run annotations，便于直接定位失败用例。
+
 ## 验证
 
 - `control_policy_test`：effects 预设携带 debug 被接受，`effects_document` 保留 debug。

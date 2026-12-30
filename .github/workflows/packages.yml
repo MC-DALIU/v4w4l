@@ -29,7 +29,7 @@ jobs:
           chown -R builder:builder /tmp/src
           if ! su builder -c "cd /tmp/src/packaging/aur/v4w4l && makepkg -f --noconfirm" > /tmp/build.log 2>&1; then
             echo "::error::makepkg failed - last lines follow"
-            grep -aE "error|错误|failed|Error|FAIL!|Loc:" /tmp/build.log | tail -8 | while IFS= read -r line; do
+            grep -aE "error|错误|failed|Failed|Error|FAIL:|FAIL!|Loc:" /tmp/build.log | tail -12 | while IFS= read -r line; do
               echo "::error::${line//\%/%25}"
             done
             tail -25 /tmp/build.log
@@ -73,7 +73,13 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON
           cmake --build build
-          ctest --test-dir build --output-on-failure
+          if ! ctest --test-dir build --output-on-failure > /tmp/ctest.log 2>&1; then
+            tail -80 /tmp/ctest.log
+            grep -aE "Failed|FAILED|FAIL:|Error|errors" /tmp/ctest.log | tail -20 | while IFS= read -r line; do
+              echo "::error::${line//\%/%25}"
+            done
+            exit 1
+          fi
       - name: Create package
         run: |
           cd build && cpack -G DEB
@@ -119,7 +125,13 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON
           cmake --build build
-          ctest --test-dir build --output-on-failure
+          if ! ctest --test-dir build --output-on-failure > /tmp/ctest.log 2>&1; then
+            tail -80 /tmp/ctest.log
+            grep -aE "Failed|FAILED|FAIL:|Error|errors" /tmp/ctest.log | tail -20 | while IFS= read -r line; do
+              echo "::error::${line//\%/%25}"
+            done
+            exit 1
+          fi
       - name: Create package
         run: |
           cd build
@@ -173,7 +185,13 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON
           cmake --build build
-          ctest --test-dir build --output-on-failure
+          if ! ctest --test-dir build --output-on-failure > /tmp/ctest.log 2>&1; then
+            tail -80 /tmp/ctest.log
+            grep -aE "Failed|FAILED|FAIL:|Error|errors" /tmp/ctest.log | tail -20 | while IFS= read -r line; do
+              echo "::error::${line//\%/%25}"
+            done
+            exit 1
+          fi
       - name: Create package
         run: |
           cd build && cpack -G RPM

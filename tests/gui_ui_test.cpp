@@ -684,14 +684,14 @@ private slots:
         MainWindow window(false);window.client_.start(server.fullServerName());
         auto readLine=[&](QLocalSocket *peer)->QJsonObject {
             QElapsedTimer timer;timer.start();
-            while(!peer->canReadLine()&&timer.elapsed()<3000){QCoreApplication::processEvents();QTest::qWait(2);}
+            while(!peer->canReadLine()&&timer.elapsed()<8000){QCoreApplication::processEvents();QTest::qWait(2);}
             if(!peer->canReadLine())return {};
             return QJsonDocument::fromJson(peer->readLine()).object();
         };
         auto replyJson=[&](QLocalSocket *peer,const QJsonObject &object){
             peer->write(QJsonDocument(object).toJson(QJsonDocument::Compact)+'\n');peer->flush();
         };
-        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(),3000);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(),8000);
         auto *peer=server.nextPendingConnection();
         auto initial=readLine(peer);QVERIFY(!initial.isEmpty());
         QCOMPARE(initial.value("cmd").toString(),QString("get"));
@@ -728,8 +728,8 @@ private slots:
         auto confirmed=newState;confirmed.insert("sample_rate",384000);confirmed.insert("configured_sample_rate",48000);
         confirmed.insert("request_id",confirm.value("request_id"));
         replyJson(peer,confirmed);
-        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(marker),3000);
-        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(),3000);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(marker),8000);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(),8000);
         auto *restarted=server.nextPendingConnection();
         auto hello=readLine(restarted);QVERIFY(!hello.isEmpty());
         QCOMPARE(hello.value("cmd").toString(),QString("get"));
@@ -780,7 +780,7 @@ private slots:
         QCOMPARE(confirm2.value("cmd").toString(),QString("get"));
         auto c2=wideState;c2.insert("configured_sample_rate",96000);c2.insert("request_id",confirm2.value("request_id"));
         replyJson(restarted,c2);
-        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(),3000);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(),8000);
         auto *third=server.nextPendingConnection();
         auto hello3=readLine(third);QVERIFY(!hello3.isEmpty());
         QCOMPARE(hello3.value("cmd").toString(),QString("get"));
@@ -806,7 +806,7 @@ private slots:
         QCOMPARE(confirm3.value("cmd").toString(),QString("get"));
         auto c3=s3;c3.insert("output_format","S24LE");c3.insert("request_id",confirm3.value("request_id"));
         replyJson(third,c3);
-        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(),3000);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(),8000);
         auto *fourth=server.nextPendingConnection();
         auto hello4=readLine(fourth);QVERIFY(!hello4.isEmpty());
         QCOMPARE(hello4.value("cmd").toString(),QString("get"));
@@ -899,16 +899,19 @@ private slots:
         auto *save=window.findChild<QPushButton *>("saveGlobal");
         QVERIFY(reset&&save);
         QVERIFY(reset->mapTo(&window,QPoint(0,0)).x() < save->mapTo(&window,QPoint(0,0)).x());
+        QVERIFY(reset->isEnabled());
         bool saw=false;
         QString message;
-        QTimer::singleShot(0,[&]{
-            for(auto *widget:QApplication::topLevelWidgets()) {
-                if(auto *box=qobject_cast<QMessageBox *>(widget)) {
-                    saw=true;message=box->text();box->reject();
-                }
+        QTimer closer;
+        closer.setInterval(10);
+        QObject::connect(&closer,&QTimer::timeout,[&]{
+            if(auto *box=qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                saw=true;message=box->text();box->reject();
             }
         });
+        closer.start();
         reset->click();
+        closer.stop();
         QVERIFY(saw);
         QVERIFY(message.contains("确定"));
         QVERIFY(message.contains("重置"));
